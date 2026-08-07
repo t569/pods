@@ -85,3 +85,44 @@ header {
   display: grid;
   gap: 0.5rem;
 }
+
+.msg {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 0.5rem;
+  align-items: baseline;
+}
+
+.who {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.what {
+  overflow-wrap: anywhere;
+}
+
+.msg time {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.error {
+  margin: 0;
+  color: light-dark(#a2231d, #f08a80);
+  font-size: 0.85rem;
+}
+
+.error:empty {
+  display: none;
+}
+
+#composer {
+  grid-template-columns: 1fr auto;
+  margin-top: 0.75rem;
+}
+
+#composer button {
+  margin-top: 0;
+}

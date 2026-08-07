@@ -9,5 +9,6 @@
     "bindings": [{ "name": "POD", "class_name": "PodDO" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PodDO"] }],
-  "rules": [{ "type": "Text", "globs": ["**/*.sql"] }]
+  // fallthrough keeps wrangler's default Text rules (.txt/.html) alongside this one.
+  "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }]
 }

@@ -1,5 +1,13 @@
+import { MAX_MESSAGE } from "./ext";
 import { html, type Html } from "./html";
 import type { Pod } from "./pod";
+
+export type Message = {
+  id: number;
+  alias: string;
+  content: string;
+  created_at: number;
+};
 
 const layout = (title: string, body: Html) => html`<!doctype html>
 <html lang="en">
@@ -32,10 +40,29 @@ export const createPage = (ttlChoices: number[]) =>
     </main>`,
   );
 
-export const lobby = (pod: Pod) =>
+/** A bubble and the fragment that appends it share this one template — change the
+ *  outer element or the id and both the initial render and the swap move together. */
+export const bubble = (m: Message) => html`<li class="msg">
+  <span class="who">${m.alias}</span>
+  <span class="what">${m.content}</span>
+  <time datetime="${new Date(m.created_at).toISOString()}">
+    ${new Date(m.created_at).toISOString().slice(11, 16)}
+  </time>
+</li>`;
+
+export const messageFragment = (m: Message) =>
+  html`<ul id="messages" hx-swap-oob="beforeend">
+    ${bubble(m)}
+  </ul>`;
+
+/** Private, to the offending sender only. Never broadcast. */
+export const errorFragment = (text: string) =>
+  html`<p id="pod-error" class="error" hx-swap-oob="true">${text}</p>`;
+
+export const lobby = (pod: Pod, history: Message[]) =>
   layout(
     pod.name,
-    html`<main class="pod">
+    html`<main class="pod" hx-ext="ws" ws-connect="/p/${pod.id}">
       <header>
         <h1>${pod.name}</h1>
         <p class="muted">
@@ -45,6 +72,27 @@ export const lobby = (pod: Pod) =>
           </time>
         </p>
       </header>
-      <ul id="messages" class="messages"></ul>
+      <ul
+        id="messages"
+        class="messages"
+        hx-on::oob-after-swap="this.lastElementChild?.scrollIntoView({ block: 'nearest' })"
+      >
+        ${history.map(bubble)}
+      </ul>
+      <p id="pod-error" class="error"></p>
+      <form id="composer" ws-send hx-on::ws-after-send="this.reset()">
+        <input
+          name="message"
+          maxlength="${MAX_MESSAGE}"
+          placeholder="Say something"
+          aria-label="Message"
+          autocomplete="off"
+          required
+          autofocus
+        />
+        <button type="submit">Send</button>
+      </form>
+      <script src="/htmx.min.js"></script>
+      <script src="/ws.min.js"></script>
     </main>`,
   );

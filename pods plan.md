@@ -7,10 +7,10 @@ Native feel. Absolute privacy. Built for quick collaboration.
 
 ## 🏗️ Architecture & Stack
 *   **Frontend:** HTMX (Server-driven UI) + minimal vanilla JS for WebRTC.
-*   **Backend:** High-performance, modular backend (e.g., Rust/Axum or Go/Fiber) to handle concurrent WebSocket connections and HTML rendering.
-*   **Hot Database:** SQLite (Optimized for fast, localized reads/writes).
-*   **Real-time Protocols:** WebSockets (HTMX `hx-ext="ws"` for UI state) + WebRTC (P2P video/audio).
-*   **Cold Storage:** JSON/CSV/Parquet exports stored securely after compounding.
+*   **Backend:** Cloudflare Workers + TypeScript. **One Durable Object per pod** — the DO is the connection registry, the database, and the TTL timer, all three.
+*   **Hot Database:** SQLite inside the DO (`ctx.storage.sql`) — a separate database per pod, so isolation is structural rather than a `WHERE pod_id = ?`.
+*   **Real-time Protocols:** WebSockets via the hibernation API (HTMX `hx-ext="ws"` for UI state) + WebRTC (P2P video/audio, DO relays SDP/ICE only).
+*   **Cold Storage:** R2, one JSON object per sunset pod at `exports/{podId}.json`.
 
 ---
 
@@ -29,34 +29,34 @@ Native feel. Absolute privacy. Built for quick collaboration.
 
 ### Phase 2: The Hot Path (WebSockets & Chat)
 **Goal:** Enable real-time messaging using HTMX WebSockets without heavy frontend state.
-- [ ] Implement the WebSocket upgrade handler on the backend.
-- [ ] Create an in-memory pub/sub registry to track active WebSocket connections per pod.
-- [ ] Configure the HTMX client to connect to the pod's WebSocket `ws://...`.
-- [ ] Build the message broadcast loop: When a user sends a message, save it to SQLite, render the HTML message bubble, and push that HTML down the socket to all users in the pod.
+- [x] Implement the WebSocket upgrade handler using `ctx.acceptWebSocket()` + the `webSocketMessage`/`Close`/`Error` handlers. **Not** `ws.accept()` — that pins the DO resident and bills forever.
+- [x] ~~In-memory pub/sub registry~~ — `ctx.getWebSockets()` *is* the registry. Per-socket state (user id, alias) lives in `ws.serializeAttachment()`, because hibernation erases class fields.
+- [x] Configure the HTMX client to connect to the pod's WebSocket `ws://...`. — htmx + the `ws` extension are vendored into `public/`, no CDN.
+- [x] Build the message broadcast loop: save to SQLite, render the HTML bubble, push the fragment (with `hx-swap-oob`) to every socket. Each `send()` in its own try/catch — one dead peer must not abort the broadcast.
 
 ### Phase 3: The Extensibility Framework ("Run Anything")
 **Goal:** Allow new features (polls, code runners, etc.) to be dropped in seamlessly.
-- [ ] Define an `Extension` interface/trait on the backend.
-- [ ] Implement a command parser (e.g., `/poll "What should we build?" "Option A" "Option B"`).
-- [ ] Create a modular routing system where recognized commands trigger specific backend functions that return specialized HTML blocks.
+- [ ] ~~Define an `Extension` interface/trait~~ — deferred until there are two extensions to share it. One implementation is not an interface.
+- [ ] Implement a command parser (e.g., `/poll "What should we build?" "Option A" "Option B"`). Handle unbalanced quotes, unknown commands, zero options, absurd option counts. An unparseable command is a private error to the sender, never a broadcast.
+- [ ] Dispatch recognized commands to functions returning specialized HTML blocks — a `switch` until it hurts.
 - [ ] Broadcast these custom HTML blocks through the same WebSocket pipeline.
 
 ### Phase 4: Peer-to-Peer Media (WebRTC)
 **Goal:** Enable heavy video/audio without routing it through the server.
-- [ ] Build a lightweight Signaling Server on top of the existing WebSocket connection (handling `offer`, `answer`, and `ice-candidate` payloads).
+- [ ] Relay `offer` / `answer` / `ice-candidate` over the existing WebSocket. Verify sender *and* target are both connected to **this** DO before relaying — a peer supplies the target ID.
 - [ ] Write the frontend vanilla JS module to interface with the browser's `RTCPeerConnection` API.
-- [ ] Add the UI controls to the HTMX template (Join Video, Mute, Camera Off).
+- [ ] Add the UI controls to the HTMX template (Join Video, Mute, Camera Off), and cap the mesh at ~6 peers with a visible message rather than melting laptops.
 
 ### Phase 5: The Sunset Protocol (Compounding & Nuke)
 **Goal:** Automate the end-of-life cycle for expired pods.
-- [ ] Set up a background worker/cron job that polls SQLite for expired pods (`expires_at_ttl < NOW()`).
-- [ ] **The Lock:** When a pod expires, terminate all active WebSockets and freeze the UI.
-- [ ] **The Compounder:** Extract all messages and extension data. Pass it through a summarization pipeline (script or local LLM integration) to extract the "meaningful stuff" (action items, decisions, code snippets).
-- [ ] **The Export:** Serialize the compounded data into a structured format (JSON/CSV).
-- [ ] **The Nuke:** Execute a cascading `DELETE` in SQLite to completely wipe the pod's footprint from the hot database.
+- [ ] ~~Background worker polling for expired pods~~ — `ctx.storage.setAlarm(expiresAt)`, armed at creation, fires once. No polling, no cron, no cross-pod table to scan.
+- [ ] **The Lock:** Write the frozen flag to storage *before* the first `await`, then close all sockets. Every write path re-checks frozen **after** its own awaits — a message can arrive mid-sunset.
+- [ ] **The Compounder:** Extract all messages and extension data into the "meaningful stuff" (action items, decisions, code snippets).
+- [ ] **The Export:** `put` the JSON to R2 at the deterministic key `exports/{podId}.json`, awaited and confirmed. A retried alarm overwrites instead of duplicating.
+- [ ] **The Nuke:** `ctx.storage.deleteAll()` — only after the export resolves, never in parallel. No table list to maintain, and it wipes the DB itself.
 
 ### Phase 6: Hardening & Deployment
 **Goal:** Prepare for production.
-- [ ] Containerize the application using Docker (Backend + SQLite volume + Background Worker).
-- [ ] Write integration tests verifying the TTL worker correctly wipes data.
+- [ ] ~~Docker~~ — `wrangler deploy`. No container, no volume, no worker process to supervise.
+- [ ] Write integration tests verifying the alarm exports then wipes, using `@cloudflare/vitest-pool-workers` (real alarms and hibernation). Verify lifecycle behaviour with `wrangler dev --remote`; local Miniflare timing lies.
 - [ ] Polish the UI/UX (CSS styling, transition animations).

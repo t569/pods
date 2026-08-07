@@ -40,7 +40,7 @@ src/html.ts        html`` tagged template, auto-escaping
 src/views.ts       HTML fragments (message bubble, lobby, poll)
 src/ext.ts         command parser + extensions
 schema.sql         DO SQLite schema
-public/            htmx.min.js, rtc.js, style.css
+public/            htmx.min.js, ws.min.js, rtc.js, style.css
 wrangler.jsonc
 ```
 
@@ -133,7 +133,7 @@ must not abort a broadcast to the rest of the pod.
 
 Follow `pods plan.md`, adjusted for the DO model — Phase 5's "background worker
 polling SQLite" is now a single alarm, and Phase 6's Docker step is `wrangler
-deploy`. Current: Phase 1.
+deploy`. Current: Phase 2 (chat over WS done; presence and chosen aliases are not).
 
 Don't build ahead of the current phase — no extension interface before there are
 two extensions, no config for values that have never changed.
