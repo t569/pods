@@ -39,6 +39,13 @@
   // The roster arrives as an out-of-band swap, so the element is replaced, not mutated.
   document.body.addEventListener("htmx:oobAfterSwap", (e) => {
     if (e.target.id === "peers") sync();
+    // Follow the conversation. Lives here rather than in an hx-on:: attribute, which
+    // htmx compiles with new Function and which would cost the CSP 'unsafe-eval'.
+    if (e.target.id === "messages") e.target.lastElementChild?.scrollIntoView({ block: "nearest" });
+  });
+
+  document.body.addEventListener("htmx:wsAfterSend", (e) => {
+    if (e.target.id === "composer") e.target.reset();
   });
 
   const roster = () => [...document.querySelectorAll("#peers li")].map((li) => li.dataset.peer);

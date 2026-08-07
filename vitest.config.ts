@@ -5,5 +5,11 @@ import { defineConfig } from "vitest/config";
 // suite runs there rather than keeping two pools for the sake of a few pure functions.
 // The bindings come from wrangler.jsonc, so the tests see the real shape of the app.
 export default defineConfig({
-  plugins: [cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" } })],
+  plugins: [
+    cloudflareTest({
+      wrangler: { configPath: "./wrangler.jsonc" },
+      // Not a real secret: in production this comes from `wrangler secret put`.
+      miniflare: { bindings: { ADMIN_TOKEN: "open-sesame" } },
+    }),
+  ],
 });

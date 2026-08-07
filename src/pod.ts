@@ -20,6 +20,8 @@ import {
 export interface Env {
   POD: DurableObjectNamespace<PodDO>;
   EXPORTS: R2Bucket;
+  /** Unset means there is no admin surface at all. Set it with `wrangler secret put`. */
+  ADMIN_TOKEN?: string;
 }
 
 export type Pod = {
@@ -135,8 +137,11 @@ export class PodDO extends DurableObject<Env> {
     }
 
     // Invariant #1: the export is awaited and confirmed before anything is deleted.
+    // The name rides along as metadata so the admin list can search without reading
+    // every object; it is URI-encoded because R2 sends this back as an HTTP header.
     await this.env.EXPORTS.put(`exports/${pod.id}.json`, JSON.stringify(this.compound(pod)), {
       httpMetadata: { contentType: "application/json" },
+      customMetadata: { name: encodeURIComponent(pod.name), endedAt: String(Date.now()) },
     });
 
     // Only now. deleteAll() drops the database and the pending alarm with it.

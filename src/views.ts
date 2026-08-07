@@ -11,7 +11,7 @@ export type Message = {
   created_at: number;
 };
 
-const layout = (title: string, body: Html) => html`<!doctype html>
+export const layout = (title: string, body: Html) => html`<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -188,15 +188,13 @@ export const lobby = (pod: Pod, you: string, history: Html[]) =>
         <summary class="muted">Connected</summary>
         <ul id="peers" class="peers" data-full="false"></ul>
       </details>
-      <ul
-        id="messages"
-        class="messages"
-        hx-on::oob-after-swap="this.lastElementChild?.scrollIntoView({ block: 'nearest' })"
-      >
+      <ul id="messages" class="messages">
         ${history}
       </ul>
       <p id="pod-error" class="error"></p>
-      <form id="composer" ws-send hx-on::ws-after-send="this.reset()">
+      <!-- No hx-on:: anywhere: htmx compiles those with new Function, which would
+           force 'unsafe-eval' into the CSP. rtc.js binds these instead. -->
+      <form id="composer" ws-send>
         <input
           name="message"
           maxlength="${MAX_MESSAGE}"

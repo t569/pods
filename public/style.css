@@ -78,6 +78,93 @@ header {
   padding-bottom: 1rem;
 }
 
+/* --- admin ---------------------------------------------------------------- */
+
+.admin {
+  max-width: 52rem;
+}
+
+.admin nav {
+  display: flex;
+  gap: 0.4rem;
+  align-items: baseline;
+  margin-top: 0.5rem;
+}
+
+.inline {
+  display: inline;
+  margin: 0;
+}
+
+button.link {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  text-decoration: underline;
+  cursor: pointer;
+  font-size: inherit;
+}
+
+.search {
+  display: flex;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+
+.search input {
+  flex: 1;
+}
+
+.search button {
+  margin: 0;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 0.45rem 0.5rem;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+th {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.admin-polls {
+  padding-left: 1.1rem;
+}
+
+.danger {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.danger-link,
+.danger-button {
+  color: light-dark(#a2231d, #f08a80);
+}
+
+.danger-button {
+  border-color: light-dark(#a2231d, #f08a80);
+  background: transparent;
+}
+
 .video-bar {
   display: flex;
   flex-wrap: wrap;
@@ -164,6 +251,20 @@ header {
   grid-template-columns: auto 1fr auto;
   gap: 0.5rem;
   align-items: baseline;
+  animation: rise 150ms ease-out;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.25rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .msg {
+    animation: none;
+  }
 }
 
 .who {

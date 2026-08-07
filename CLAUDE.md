@@ -39,6 +39,7 @@ src/pod.ts         PodDO — WS handlers, alarm, sunset pipeline
 src/html.ts        html`` tagged template, auto-escaping
 src/views.ts       HTML fragments (message bubble, lobby, poll)
 src/ext.ts         wire parser: chat, /poll, votes, signalling
+src/admin.ts       admin over R2 exports — routes and its own views
 schema.sql         DO SQLite schema
 public/            htmx.min.js, ws.min.js, rtc.js, style.css
 wrangler.jsonc
@@ -90,6 +91,13 @@ the pod is gone.
 5. **A frozen pod accepts no writes.** Check state inside the handler after every
    `await`, not once at entry — see "await gaps" below.
 6. **The server never sees media.** WebRTC is P2P; the DO relays SDP/ICE only.
+7. **Admin reaches exports, never live pods.** `/admin` is a view onto R2 and nothing
+   else. There is no cross-pod registry and no global user — `idFromName` means pods
+   cannot be enumerated, and identity is a per-pod cookie over a per-pod random id.
+   Soft delete exists for exports only, because an export is already a kept record; a
+   live pod's data is promised gone the moment its TTL fires, and marking it "deleted"
+   while keeping it would be the exact lie this product exists not to tell.
+   Unset `ADMIN_TOKEN` means the admin routes 404 — it fails closed.
 
 ## Known sharp edges
 
@@ -140,8 +148,13 @@ must not abort a broadcast to the rest of the pod.
 
 Follow `pods plan.md`, adjusted for the DO model — Phase 5's "background worker
 polling SQLite" is now a single alarm, and Phase 6's Docker step is `wrangler
-deploy`. Current: Phase 6. Before the first deploy, create the `pods-exports` R2
-bucket — `wrangler deploy` will not create it for you.
+deploy`. Current: Phase 6. Before the first deploy: `npx wrangler r2 bucket create
+pods-exports` and `npx wrangler secret put ADMIN_TOKEN` — deploy creates neither. For
+local admin work put `ADMIN_TOKEN=...` in `.dev.vars` (gitignored).
+
+**No `hx-on::` attributes.** htmx compiles those with `new Function`, which would force
+`'unsafe-eval'` into the CSP in `src/index.ts`. Client behaviour goes in `public/rtc.js`
+as a real listener. `npm run test:video` fails the moment something reintroduces one.
 
 Don't build ahead of the current phase — no extension interface before there are
 two extensions, no config for values that have never changed.

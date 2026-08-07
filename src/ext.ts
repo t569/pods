@@ -1,5 +1,6 @@
 export const MAX_MESSAGE = 2000;
 export const MAX_ALIAS = 24;
+export const MAX_NAME = 64;
 export const MAX_OPTIONS = 6;
 export const MAX_OPTION = 80;
 /** Mesh WebRTC degrades past a handful of peers. Say so in the UI, don't melt laptops. */

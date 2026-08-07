@@ -58,7 +58,9 @@ Native feel. Absolute privacy. Built for quick collaboration.
 
 ### Phase 6: Hardening & Deployment
 **Goal:** Prepare for production.
-- [ ] ~~Docker~~ — `wrangler deploy`. No container, no volume, no worker process to supervise.
+- [x] ~~Docker~~ — `wrangler deploy`. No container, no volume, no worker process to supervise. Config validated with `--dry-run`.
+- [x] Harden: CSP with a plain `script-src 'self'`, nosniff, no-referrer, `frame-ancestors 'none'`, and an admin surface that fails closed when `ADMIN_TOKEN` is unset.
+- [x] **Admin over sunset exports** (`/admin`): search, rename, redact a transcript line, soft delete to a bin, restore, and hard delete behind a typed confirmation. Exports only — see invariant 7 in CLAUDE.md for why there is no cross-pod or per-user admin.
 - [x] Write integration tests verifying the alarm exports then wipes, using `@cloudflare/vitest-pool-workers` (real alarms and hibernation).
 - [ ] Verify lifecycle behaviour against `wrangler dev --remote` before trusting local timings, and create the `pods-exports` R2 bucket — `wrangler deploy` will not create it for you.
-- [ ] Polish the UI/UX (CSS styling, transition animations).
+- [x] Polish the UI/UX (CSS styling, transition animations) — with a `prefers-reduced-motion` opt-out.
