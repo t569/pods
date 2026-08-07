@@ -17,6 +17,11 @@ const layout = (title: string, body: Html) => html`<!doctype html>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>${title}</title>
+    <!-- Inline, so the browser never asks for /favicon.ico and never gets a 404. -->
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%23e0a640'/></svg>"
+    />
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>

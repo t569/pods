@@ -46,6 +46,12 @@ wrangler.jsonc
 
 Commands: `npx wrangler dev`, `npx wrangler deploy`, `npx vitest`.
 
+`npm run test:video` is the browser half: two Chrome contexts with a fake camera,
+covering WebRTC and the htmx paths a wire-level test cannot reach (the composer,
+and vote buttons that arrived by OOB swap). It needs `wrangler dev` already running
+and drives the installed Chrome, so it downloads no browser. Anything touching
+`rtc.js`, a template's swap target, or a `ws-send` element should run it.
+
 `wrangler dev` runs local Miniflare. Hibernation and alarm timing differ from
 production — verify anything lifecycle-related with `wrangler dev --remote`.
 
@@ -133,8 +139,7 @@ must not abort a broadcast to the rest of the pod.
 
 Follow `pods plan.md`, adjusted for the DO model — Phase 5's "background worker
 polling SQLite" is now a single alarm, and Phase 6's Docker step is `wrangler
-deploy`. Current: Phase 5. Signalling is done and tested; `rtc.js` itself has never
-run in a real browser — treat it as unverified until it has.
+deploy`. Current: Phase 5.
 
 Don't build ahead of the current phase — no extension interface before there are
 two extensions, no config for values that have never changed.

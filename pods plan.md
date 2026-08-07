@@ -46,7 +46,7 @@ Native feel. Absolute privacy. Built for quick collaboration.
 - [x] Relay `offer` / `answer` / `ice-candidate` over the existing WebSocket. Verify sender *and* target are both connected to **this** DO before relaying — a peer supplies the target ID. — the relay stamps the real sender, so `from` cannot be claimed, and the payload is never parsed.
 - [x] Write the frontend vanilla JS module to interface with the browser's `RTCPeerConnection` API. — shares htmx's socket through `htmx:wsOpen` / `htmx:wsBeforeMessage` instead of opening a second one.
 - [x] Add the UI controls to the HTMX template (Join Video, Mute, Camera Off), and cap the mesh at ~6 peers with a visible message rather than melting laptops.
-- [ ] **Not yet verified in a browser.** The signalling half is covered end to end, but `rtc.js` has never run against a real `RTCPeerConnection` — that needs two headless browsers with fake media devices.
+- [x] **Verified in a browser.** `npm run test:video` drives two Chrome contexts with a fake camera: they negotiate, carry real frames, and tear down on leave. It also covers the htmx paths no wire test can reach — the composer, and vote buttons that arrived by OOB swap.
 
 ### Phase 5: The Sunset Protocol (Compounding & Nuke)
 **Goal:** Automate the end-of-life cycle for expired pods.
