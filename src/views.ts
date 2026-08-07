@@ -60,17 +60,25 @@ export type PollView = {
   question: string;
   options: string[];
   counts: number[];
+  /** The viewer's own choice, if they have one. The tallies are public; this is not. */
+  mine?: number;
 };
 
-/** ponytail: tallies are public and identical for everyone — one broadcast fragment
- *  serves the whole pod. Highlighting "your" choice would need a per-socket render. */
+/** `aria-pressed` spells its boolean out: html`` renders `false` as nothing (so that
+ *  `cond && html``` works), which on a boolean attribute would leave `aria-pressed=""`. */
 const pollBody = (p: PollView) => {
   const total = p.counts.reduce((a, b) => a + b, 0);
   return html`<p class="q">${p.question}</p>
     <ol class="options">
       ${p.options.map(
         (label, i) => html`<li style="--pct: ${total ? Math.round((p.counts[i] / total) * 100) : 0}%">
-          <button ws-send hx-vals='{"poll": ${p.id}, "vote": ${i}}'>${label}</button>
+          <button
+            ws-send
+            hx-vals='{"poll": ${p.id}, "vote": ${i}}'
+            aria-pressed="${p.mine === i ? "true" : "false"}"
+          >
+            ${label}
+          </button>
           <span class="bar">${p.counts[i]}</span>
         </li>`,
       )}

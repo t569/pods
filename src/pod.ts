@@ -28,6 +28,10 @@ export type Pod = {
 /** Per-socket identity. Class fields die on hibernation; this lives in the socket. */
 type Who = { id: string; alias: string };
 
+/** Storage shape. `choices` is who voted for what — a `PollView` is this, seen by
+ *  one person. */
+type Poll = { id: number; question: string; options: string[]; choices: Map<string, number> };
+
 // ponytail: last 200 on join. A 2h pod can outrun any single page render.
 const HISTORY = 200;
 const COOKIE = "pod_user";
@@ -72,7 +76,7 @@ export class PodDO extends DurableObject<Env> {
     if (new URL(req.url).pathname.endsWith("/join") && req.method === "POST")
       return this.enrol(req, pod);
 
-    return who ? page(lobby(pod, who.alias, this.history())) : page(joinPage(pod));
+    return who ? page(lobby(pod, who.alias, this.history(who.id))) : page(joinPage(pod));
   }
 
   /** Mint an identity for this pod only. The cookie's Path scopes it to this pod, so
@@ -164,10 +168,17 @@ export class PodDO extends DurableObject<Env> {
       who.id,
       option,
     );
-    this.broadcast(pollUpdate(this.poll(pollId)!));
+
+    // Tallies are the same for everyone, but "you voted for this" is not — so this
+    // one broadcast is rendered per recipient.
+    const fresh = this.poll(pollId)!;
+    for (const peer of this.ctx.getWebSockets()) {
+      const them = peer.deserializeAttachment() as Who | null;
+      this.send(peer, pollUpdate(this.viewFor(fresh, them?.id)));
+    }
   }
 
-  private poll(id: number): PollView | undefined {
+  private poll(id: number): Poll | undefined {
     const row = this.ctx.storage.sql
       .exec<{ id: number; question: string; options: string }>(
         "SELECT id, question, options FROM polls WHERE id = ?",
@@ -175,16 +186,28 @@ export class PodDO extends DurableObject<Env> {
       )
       .toArray()[0];
     if (!row) return undefined;
-    const options = JSON.parse(row.options) as string[];
-    const counts = options.map(() => 0);
-    for (const v of this.ctx.storage.sql
-      .exec<{ choice: number; n: number }>(
-        "SELECT choice, COUNT(*) AS n FROM votes WHERE poll_id = ? GROUP BY choice",
-        id,
-      )
-      .toArray())
-      if (v.choice < counts.length) counts[v.choice] = v.n;
-    return { id: row.id, question: row.question, options, counts };
+    const choices = new Map(
+      this.ctx.storage.sql
+        .exec<{ user_id: string; choice: number }>(
+          "SELECT user_id, choice FROM votes WHERE poll_id = ?",
+          id,
+        )
+        .toArray()
+        .map((v) => [v.user_id, v.choice] as const),
+    );
+    return { id: row.id, question: row.question, options: JSON.parse(row.options), choices };
+  }
+
+  private viewFor(poll: Poll, userId?: string): PollView {
+    const counts = poll.options.map(() => 0);
+    for (const choice of poll.choices.values()) if (choice < counts.length) counts[choice]++;
+    return {
+      id: poll.id,
+      question: poll.question,
+      options: poll.options,
+      counts,
+      mine: userId ? poll.choices.get(userId) : undefined,
+    };
   }
 
   webSocketClose(ws: WebSocket, code: number, reason: string): void {
@@ -226,7 +249,7 @@ export class PodDO extends DurableObject<Env> {
     return Date.now() >= pod.expires_at;
   }
 
-  private history(): Html[] {
+  private history(viewer: string): Html[] {
     const rows = this.ctx.storage.sql
       .exec<Message>(
         `SELECT m.id, u.alias, m.content, m.type, m.created_at
@@ -241,7 +264,8 @@ export class PodDO extends DurableObject<Env> {
     return rows.flatMap((m) => {
       if (m.type !== "poll") return [bubble(m)];
       const poll = this.poll(Number(m.content));
-      return poll ? [pollCard(poll)] : []; // a poll that lost its row leaves no husk
+      // A poll that lost its row leaves no husk.
+      return poll ? [pollCard(this.viewFor(poll, viewer))] : [];
     });
   }
 

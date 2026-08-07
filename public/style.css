@@ -154,6 +154,16 @@ header {
   color: inherit;
 }
 
+.poll button[aria-pressed="true"] {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.poll button[aria-pressed="true"]::after {
+  content: " ✓";
+  color: var(--accent);
+}
+
 .poll .bar {
   color: var(--muted);
   font-size: 0.85rem;
