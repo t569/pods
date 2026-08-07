@@ -78,6 +78,79 @@ header {
   padding-bottom: 1rem;
 }
 
+.video-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  padding-top: 1rem;
+}
+
+.video-bar button {
+  margin: 0;
+  padding: 0.4rem 0.7rem;
+  font-size: 0.9rem;
+  background: transparent;
+  color: inherit;
+}
+
+#video-join {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.video-bar button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.tiles:empty {
+  display: none;
+}
+
+.tiles video {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--line);
+  border-radius: 8px;
+}
+
+.who-list {
+  margin-top: 1rem;
+  font-size: 0.85rem;
+}
+
+.peers {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  color: var(--muted);
+}
+
+.peers li::after {
+  content: ",";
+}
+
+.peers li:last-child::after {
+  content: "";
+}
+
+.peers:empty::before {
+  content: "Nobody else is here.";
+  color: var(--muted);
+}
+
 .messages {
   list-style: none;
   margin: 0;

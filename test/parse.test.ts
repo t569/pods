@@ -33,6 +33,25 @@ test("a bad command answers the sender instead of the pod", () => {
     expect(bad(message), message).toHaveProperty("error");
 });
 
+test("parses a signalling frame without looking inside the payload", () => {
+  const sdp = JSON.stringify({ type: "offer", sdp: "v=0..." });
+  expect(parseIncoming(JSON.stringify({ signal: "offer", to: "peer-1", payload: sdp }))).toEqual({
+    signal: { kind: "offer", to: "peer-1", payload: sdp },
+  });
+});
+
+test("drops a malformed signal in silence — no person wrote it", () => {
+  for (const frame of [
+    { signal: "hangup", to: "p", payload: "{}" }, // not a kind we relay
+    { signal: "offer", to: "", payload: "{}" }, // no target
+    { signal: "offer", to: "p" }, // no payload
+    { signal: "offer", to: "p", payload: 12 }, // payload must be opaque text
+    { signal: "offer", to: "p", payload: "x".repeat(16_001) }, // not a browser talking
+    { signal: "offer", to: "p".repeat(65), payload: "{}" },
+  ])
+    expect(parseIncoming(JSON.stringify(frame)), JSON.stringify(frame).slice(0, 60)).toBeNull();
+});
+
 test("parses a vote, and rejects a hand-built one", () => {
   expect(parseIncoming(`{"poll":"3","vote":"1"}`)).toEqual({ vote: { poll: 3, option: 1 } });
   for (const frame of [`{"poll":"x","vote":"1"}`, `{"poll":"3","vote":"-1"}`, `{"poll":"3","vote":"1.5"}`])

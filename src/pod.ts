@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import schema from "../schema.sql";
-import { cleanAlias, parseIncoming } from "./ext";
+import { cleanAlias, MAX_PEERS, parseIncoming, type Signal } from "./ext";
 import { page, type Html } from "./html";
 import {
   append,
@@ -8,6 +8,8 @@ import {
   errorFragment,
   joinPage,
   lobby,
+  meFragment,
+  peerList,
   pollCard,
   pollUpdate,
   type Message,
@@ -25,8 +27,12 @@ export type Pod = {
   expires_at: number;
 };
 
-/** Per-socket identity. Class fields die on hibernation; this lives in the socket. */
-type Who = { id: string; alias: string };
+/** Who you are in this pod, from the cookie. */
+type Person = { id: string; alias: string };
+
+/** Per-socket identity. Class fields die on hibernation; this lives in the socket.
+ *  `peer` is per *socket*, not per person: two tabs are two ends of a video mesh. */
+type Who = Person & { peer: string };
 
 /** Storage shape. `choices` is who voted for what — a `PollView` is this, seen by
  *  one person. */
@@ -106,23 +112,61 @@ export class PodDO extends DurableObject<Env> {
 
   /** Identity comes from the cookie, not the socket, so a hibernation drop and
    *  reconnect lands on the same person instead of minting a new guest. */
-  private whoFrom(req: Request): Who | undefined {
+  private whoFrom(req: Request): Person | undefined {
     const id = req.headers.get("Cookie")?.match(new RegExp(`(?:^|; )${COOKIE}=([^;]*)`))?.[1];
     if (!id) return undefined;
     return this.ctx.storage.sql
-      .exec<Who>("SELECT id, alias FROM users WHERE id = ?", id)
+      .exec<Person>("SELECT id, alias FROM users WHERE id = ?", id)
       .toArray()[0];
   }
 
-  private open(who: Who): Response {
+  private open(person: Person): Response {
     const [client, server] = Object.values(new WebSocketPair());
     // A second tab is not a second arrival.
-    const alreadyHere = this.socketsOf(who.id).length > 0;
+    const alreadyHere = this.socketsOf(person.id).length > 0;
+    // A peer id per socket, minted here rather than carried in the cookie: a tab is
+    // an endpoint, a person is not.
+    const who: Who = { ...person, peer: crypto.randomUUID() };
     server.serializeAttachment(who);
     // Hibernation API — ws.accept() would keep this DO resident and billing forever.
     this.ctx.acceptWebSocket(server);
+    // Its own peer id first: rtc.js needs it to know which end of a pair calls.
+    this.send(server, meFragment(who.peer));
     if (!alreadyHere) this.say(who, "system", "joined");
+    this.roster();
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** Every socket gets the list of *other* peers — so nobody has to filter themselves
+   *  out, and the mesh cap is counted the same way everywhere. */
+  private roster(leaving?: WebSocket): void {
+    // A closing socket is still in getWebSockets(), and it is not a peer any more.
+    const all = this.ctx
+      .getWebSockets()
+      .filter((ws) => ws !== leaving)
+      .map((ws) => [ws, ws.deserializeAttachment() as Who | null] as const)
+      .filter((pair): pair is readonly [WebSocket, Who] => pair[1] !== null);
+
+    for (const [ws, me] of all) {
+      const others = all.map(([, them]) => them).filter((them) => them.peer !== me.peer);
+      this.send(ws, peerList(others, all.length > MAX_PEERS));
+    }
+  }
+
+  /** ponytail: a signal for a peer who has gone is dropped — ICE gives up on its own,
+   *  and telling the sender would leak who is still connected to someone who guessed. */
+  private relay(from: Who, sig: Signal): void {
+    for (const ws of this.ctx.getWebSockets()) {
+      const them = ws.deserializeAttachment() as Who | null;
+      // Both ends must be on *this* DO. A peer supplied that target id.
+      if (them?.peer !== sig.to) continue;
+      try {
+        ws.send(JSON.stringify({ signal: sig.kind, from: from.peer, payload: sig.payload }));
+      } catch {
+        // Dead socket. The roster will catch up when its close handler runs.
+      }
+      return;
+    }
   }
 
   /** No `await` anywhere below: `sql.exec` is synchronous, so this handler runs to
@@ -141,6 +185,7 @@ export class PodDO extends DurableObject<Env> {
 
     if ("chat" in parsed) return this.say(who, "chat", parsed.chat);
     if ("poll" in parsed) return this.openPoll(who, parsed.poll.question, parsed.poll.options);
+    if ("signal" in parsed) return this.relay(who, parsed.signal);
     return this.castVote(ws, who, parsed.vote.poll, parsed.vote.option);
   }
 
@@ -218,6 +263,8 @@ export class PodDO extends DurableObject<Env> {
     } catch {}
     // Their other tabs still count as present. Only the last one leaves.
     if (who && !this.socketsOf(who.id).some((other) => other !== ws)) this.say(who, "system", "left");
+    // One fewer peer to call, whether or not the person left.
+    this.roster(ws);
   }
 
   /** Persist, then broadcast. Nobody sees a line the pod would lose on eviction. */

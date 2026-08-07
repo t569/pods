@@ -2,6 +2,13 @@ export const MAX_MESSAGE = 2000;
 export const MAX_ALIAS = 24;
 export const MAX_OPTIONS = 6;
 export const MAX_OPTION = 80;
+/** Mesh WebRTC degrades past a handful of peers. Say so in the UI, don't melt laptops. */
+export const MAX_PEERS = 6;
+/** An SDP offer runs a few KB. Anything past this is not a browser talking. */
+const MAX_SIGNAL = 16_000;
+const SIGNALS = ["offer", "answer", "ice", "bye"] as const;
+
+export type Signal = { kind: (typeof SIGNALS)[number]; to: string; payload: string };
 
 const USAGE = `Usage: /poll "Question" "Option A" "Option B" — up to ${MAX_OPTIONS} options.`;
 
@@ -18,6 +25,7 @@ export type Parsed =
   | { chat: string }
   | { poll: { question: string; options: string[] } }
   | { vote: { poll: number; option: number } }
+  | { signal: Signal }
   | { error: string }
   | null;
 
@@ -30,6 +38,9 @@ export function parseIncoming(data: string | ArrayBuffer): Parsed {
     return null;
   }
   if (!frame || typeof frame !== "object") return null;
+
+  // WebRTC signalling, written by rtc.js rather than by a person.
+  if (frame.signal !== undefined) return parseSignal(frame);
 
   // A vote button sends these two instead of a message.
   if (frame.poll !== undefined || frame.vote !== undefined) return parseVote(frame);
@@ -51,6 +62,17 @@ function parseVote(frame: Record<string, unknown>): Parsed {
   if (!Number.isInteger(poll) || !Number.isInteger(option) || poll < 0 || option < 0)
     return { error: "That vote made no sense." };
   return { vote: { poll, option } };
+}
+
+/** ponytail: a malformed signal is dropped in silence — no person typed it, so there
+ *  is nobody to apologise to, and an HTML error would only clutter their transcript.
+ *  The payload is never inspected here; the server must not learn what the peers say. */
+function parseSignal(frame: Record<string, unknown>): Parsed {
+  const { signal, to, payload } = frame;
+  if (!SIGNALS.includes(signal as Signal["kind"])) return null;
+  if (typeof to !== "string" || !to || to.length > 64) return null;
+  if (typeof payload !== "string" || payload.length > MAX_SIGNAL) return null;
+  return { signal: { kind: signal as Signal["kind"], to, payload } };
 }
 
 function parseCommand(text: string): Parsed {

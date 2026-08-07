@@ -101,6 +101,18 @@ export const append = (item: Html) =>
     ${item}
   </ul>`;
 
+/** Sent once per socket, on connect: which endpoint of the mesh this tab is. rtc.js
+ *  compares it against a peer id to decide which end places the call. */
+export const meFragment = (peer: string) =>
+  html`<span id="me" hx-swap-oob="true" data-peer="${peer}" hidden></span>`;
+
+/** Everyone else on this pod's socket list. `data-full` means the mesh is at its
+ *  ceiling — say so rather than letting six laptops try to encode for each other. */
+export const peerList = (peers: { peer: string; alias: string }[], full: boolean) =>
+  html`<ul id="peers" hx-swap-oob="true" class="peers" data-full="${full ? "true" : "false"}">
+    ${peers.map((p) => html`<li data-peer="${p.peer}">${p.alias}</li>`)}
+  </ul>`;
+
 /** Private, to the offending sender only. Never broadcast. */
 export const errorFragment = (text: string) =>
   html`<p id="pod-error" class="error" hx-swap-oob="true">${text}</p>`;
@@ -149,6 +161,20 @@ export const lobby = (pod: Pod, you: string, history: Html[]) =>
           </time>
         </p>
       </header>
+      <section class="video" aria-label="Video">
+        <div class="video-bar">
+          <button id="video-join" type="button">Start video</button>
+          <button id="video-mic" type="button" hidden aria-pressed="false">Mute</button>
+          <button id="video-cam" type="button" hidden aria-pressed="false">Camera off</button>
+          <span id="video-note" class="muted" role="status"></span>
+        </div>
+        <div id="tiles" class="tiles"></div>
+      </section>
+      <span id="me" hidden></span>
+      <details class="who-list">
+        <summary class="muted">Connected</summary>
+        <ul id="peers" class="peers" data-full="false"></ul>
+      </details>
       <ul
         id="messages"
         class="messages"
@@ -172,5 +198,6 @@ export const lobby = (pod: Pod, you: string, history: Html[]) =>
       <p class="muted hint">Try <code>/poll "Lunch?" "Ramen" "Tacos"</code></p>
       <script src="/htmx.min.js"></script>
       <script src="/ws.min.js"></script>
+      <script src="/rtc.js" defer></script>
     </main>`,
   );
