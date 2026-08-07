@@ -1,4 +1,12 @@
 export const MAX_MESSAGE = 2000;
+export const MAX_ALIAS = 24;
+
+/** Collapse the whitespace someone pasted in, then cap. Empty means "not a name". */
+export const cleanAlias = (raw: unknown) =>
+  String(raw ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_ALIAS);
 
 /** What htmx `ws-send` puts on the wire: the form's fields plus a HEADERS blob.
  *  `null` means "nothing to say, stay quiet" — only a real problem gets a reply. */

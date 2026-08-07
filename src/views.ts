@@ -1,4 +1,4 @@
-import { MAX_MESSAGE } from "./ext";
+import { MAX_ALIAS, MAX_MESSAGE } from "./ext";
 import { html, type Html } from "./html";
 import type { Pod } from "./pod";
 
@@ -6,6 +6,8 @@ export type Message = {
   id: number;
   alias: string;
   content: string;
+  /** 'chat' is what a user typed. 'system' is what the pod says about them. */
+  type: string;
   created_at: number;
 };
 
@@ -42,13 +44,16 @@ export const createPage = (ttlChoices: number[]) =>
 
 /** A bubble and the fragment that appends it share this one template — change the
  *  outer element or the id and both the initial render and the swap move together. */
-export const bubble = (m: Message) => html`<li class="msg">
-  <span class="who">${m.alias}</span>
-  <span class="what">${m.content}</span>
-  <time datetime="${new Date(m.created_at).toISOString()}">
-    ${new Date(m.created_at).toISOString().slice(11, 16)}
-  </time>
-</li>`;
+export const bubble = (m: Message) =>
+  m.type === "system"
+    ? html`<li class="msg system">${m.alias} ${m.content}</li>`
+    : html`<li class="msg">
+        <span class="who">${m.alias}</span>
+        <span class="what">${m.content}</span>
+        <time datetime="${new Date(m.created_at).toISOString()}">
+          ${new Date(m.created_at).toISOString().slice(11, 16)}
+        </time>
+      </li>`;
 
 export const messageFragment = (m: Message) =>
   html`<ul id="messages" hx-swap-oob="beforeend">
@@ -59,14 +64,44 @@ export const messageFragment = (m: Message) =>
 export const errorFragment = (text: string) =>
   html`<p id="pod-error" class="error" hx-swap-oob="true">${text}</p>`;
 
-export const lobby = (pod: Pod, history: Message[]) =>
+/** Shown until the visitor has an identity. The alias is per-pod and lives in a
+ *  cookie scoped to this pod's path — nothing links you across pods. */
+export const joinPage = (pod: Pod, error?: string) =>
+  layout(
+    pod.name,
+    html`<main class="centered">
+      <h1>${pod.name}</h1>
+      <p class="muted">
+        Ends
+        <time datetime="${new Date(pod.expires_at).toISOString()}">
+          ${new Date(pod.expires_at).toUTCString()}
+        </time>
+      </p>
+      <form method="post" action="/p/${pod.id}/join">
+        <label for="alias">Your name in this pod</label>
+        <input
+          id="alias"
+          name="alias"
+          maxlength="${MAX_ALIAS}"
+          placeholder="Anything you like"
+          autocomplete="off"
+          required
+          autofocus
+        />
+        <p class="error">${error}</p>
+        <button type="submit">Enter pod</button>
+      </form>
+    </main>`,
+  );
+
+export const lobby = (pod: Pod, you: string, history: Message[]) =>
   layout(
     pod.name,
     html`<main class="pod" hx-ext="ws" ws-connect="/p/${pod.id}">
       <header>
         <h1>${pod.name}</h1>
         <p class="muted">
-          Expires
+          You are <strong>${you}</strong> here · Expires
           <time datetime="${new Date(pod.expires_at).toISOString()}">
             ${new Date(pod.expires_at).toUTCString()}
           </time>

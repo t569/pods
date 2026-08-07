@@ -1,8 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import schema from "../schema.sql";
-import { parseIncoming } from "./ext";
+import { cleanAlias, parseIncoming } from "./ext";
 import { page, type Html } from "./html";
-import { errorFragment, lobby, messageFragment, type Message } from "./views";
+import { errorFragment, joinPage, lobby, messageFragment, type Message } from "./views";
 
 export interface Env {
   POD: DurableObjectNamespace<PodDO>;
@@ -20,6 +20,7 @@ type Who = { id: string; alias: string };
 
 // ponytail: last 200 on join. A 2h pod can outrun any single page render.
 const HISTORY = 200;
+const COOKIE = "pod_user";
 
 export class PodDO extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -50,19 +51,63 @@ export class PodDO extends DurableObject<Env> {
     // answering while its rows sit there.
     if (this.expired(pod)) return new Response("Pod expired", { status: 410 });
 
-    if (req.headers.get("Upgrade")?.toLowerCase() === "websocket") return this.join();
-    return page(lobby(pod, this.history()));
+    const who = this.whoFrom(req);
+
+    if (req.headers.get("Upgrade")?.toLowerCase() === "websocket") {
+      // No identity, no socket. The page they came from would have sent them to /join.
+      if (!who) return new Response("Join the pod first", { status: 401 });
+      return this.open(who);
+    }
+
+    if (new URL(req.url).pathname.endsWith("/join") && req.method === "POST")
+      return this.enrol(req, pod);
+
+    return who ? page(lobby(pod, who.alias, this.history())) : page(joinPage(pod));
   }
 
-  private join(): Response {
-    const [client, server] = Object.values(new WebSocketPair());
-    // ponytail: server-assigned alias. Wire up a chosen one when someone asks for it.
+  /** Mint an identity for this pod only. The cookie's Path scopes it to this pod, so
+   *  nothing connects the same person across two pods, and Max-Age retires it with the
+   *  pod itself. */
+  private async enrol(req: Request, pod: Pod): Promise<Response> {
+    const alias = cleanAlias((await req.formData()).get("alias"));
+    // formData() awaited above — the pod may have expired while we parsed it.
+    const fresh = this.pod();
+    if (!fresh || this.expired(fresh)) return new Response("Pod expired", { status: 410 });
+    if (!alias) return page(joinPage(fresh, "Pick a name first."), { status: 400 });
+
     const id = crypto.randomUUID();
-    const who: Who = { id, alias: `Guest ${id.slice(0, 4)}` };
-    this.ctx.storage.sql.exec("INSERT INTO users (id, alias) VALUES (?, ?)", who.id, who.alias);
+    this.ctx.storage.sql.exec("INSERT INTO users (id, alias) VALUES (?, ?)", id, alias);
+    const url = new URL(req.url);
+    const secure = url.protocol === "https:" ? "; Secure" : "";
+    return new Response(null, {
+      status: 303,
+      headers: {
+        Location: `/p/${pod.id}`,
+        "Set-Cookie":
+          `${COOKIE}=${id}; Path=/p/${pod.id}; HttpOnly; SameSite=Strict${secure}` +
+          `; Max-Age=${Math.ceil((fresh.expires_at - Date.now()) / 1000)}`,
+      },
+    });
+  }
+
+  /** Identity comes from the cookie, not the socket, so a hibernation drop and
+   *  reconnect lands on the same person instead of minting a new guest. */
+  private whoFrom(req: Request): Who | undefined {
+    const id = req.headers.get("Cookie")?.match(new RegExp(`(?:^|; )${COOKIE}=([^;]*)`))?.[1];
+    if (!id) return undefined;
+    return this.ctx.storage.sql
+      .exec<Who>("SELECT id, alias FROM users WHERE id = ?", id)
+      .toArray()[0];
+  }
+
+  private open(who: Who): Response {
+    const [client, server] = Object.values(new WebSocketPair());
+    // A second tab is not a second arrival.
+    const alreadyHere = this.socketsOf(who.id).length > 0;
     server.serializeAttachment(who);
     // Hibernation API — ws.accept() would keep this DO resident and billing forever.
     this.ctx.acceptWebSocket(server);
+    if (!alreadyHere) this.say(who, "system", "joined");
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -80,25 +125,38 @@ export class PodDO extends DurableObject<Env> {
     const who = ws.deserializeAttachment() as Who | null;
     if (!who) return void ws.close(1011, "Unknown sender");
 
-    const created_at = Date.now();
-    const id = this.ctx.storage.sql
-      .exec<{ id: number }>(
-        "INSERT INTO messages (user_id, content, created_at) VALUES (?, ?, ?) RETURNING id",
-        who.id,
-        parsed.ok,
-        created_at,
-      )
-      .one().id;
-
-    // Persisted before broadcast: nobody sees a message the pod would lose on eviction.
-    this.broadcast(messageFragment({ id, alias: who.alias, content: parsed.ok, created_at }));
+    this.say(who, "chat", parsed.ok);
   }
 
   webSocketClose(ws: WebSocket, code: number, reason: string): void {
+    const who = ws.deserializeAttachment() as Who | null;
     // Complete the handshake from our side. 1006 is not sendable, so it becomes 1000.
     try {
       ws.close(code === 1006 ? 1000 : code, reason);
     } catch {}
+    // Their other tabs still count as present. Only the last one leaves.
+    if (who && !this.socketsOf(who.id).some((other) => other !== ws)) this.say(who, "system", "left");
+  }
+
+  /** Persist, then broadcast. Nobody sees a line the pod would lose on eviction. */
+  private say(who: Who, type: "chat" | "system", content: string): void {
+    const created_at = Date.now();
+    const id = this.ctx.storage.sql
+      .exec<{ id: number }>(
+        "INSERT INTO messages (user_id, content, type, created_at) VALUES (?, ?, ?, ?) RETURNING id",
+        who.id,
+        content,
+        type,
+        created_at,
+      )
+      .one().id;
+    this.broadcast(messageFragment({ id, alias: who.alias, content, type, created_at }));
+  }
+
+  private socketsOf(userId: string): WebSocket[] {
+    return this.ctx
+      .getWebSockets()
+      .filter((ws) => (ws.deserializeAttachment() as Who | null)?.id === userId);
   }
 
   private pod(): Pod | undefined {
@@ -112,7 +170,7 @@ export class PodDO extends DurableObject<Env> {
   private history(): Message[] {
     return this.ctx.storage.sql
       .exec<Message>(
-        `SELECT m.id, u.alias, m.content, m.created_at
+        `SELECT m.id, u.alias, m.content, m.type, m.created_at
            FROM messages m JOIN users u ON u.id = m.user_id
           ORDER BY m.id DESC LIMIT ?`,
         HISTORY,

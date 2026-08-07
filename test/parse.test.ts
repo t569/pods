@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { parseIncoming } from "../src/ext";
+import { cleanAlias, parseIncoming } from "../src/ext";
 
 test("takes the message field from an htmx ws-send payload", () => {
   expect(parseIncoming(`{"message":"  hi  ","HEADERS":{}}`)).toEqual({ ok: "hi" });
@@ -16,6 +16,13 @@ test("stays quiet on anything that isn't a message", () => {
     `{"message":"   "}`, // whitespace only
   ])
     expect(parseIncoming(junk)).toBeNull();
+});
+
+test("an alias is collapsed, capped, and empty when it is only whitespace", () => {
+  expect(cleanAlias("  Ada \n  Lovelace ")).toBe("Ada Lovelace");
+  expect(cleanAlias(" \t\n ")).toBe("");
+  expect(cleanAlias(null)).toBe("");
+  expect(cleanAlias("z".repeat(99))).toHaveLength(24);
 });
 
 test("rejects an oversized message back to the sender", () => {
