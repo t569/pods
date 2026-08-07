@@ -55,9 +55,42 @@ export const bubble = (m: Message) =>
         </time>
       </li>`;
 
-export const messageFragment = (m: Message) =>
+export type PollView = {
+  id: number;
+  question: string;
+  options: string[];
+  counts: number[];
+};
+
+/** ponytail: tallies are public and identical for everyone — one broadcast fragment
+ *  serves the whole pod. Highlighting "your" choice would need a per-socket render. */
+const pollBody = (p: PollView) => {
+  const total = p.counts.reduce((a, b) => a + b, 0);
+  return html`<p class="q">${p.question}</p>
+    <ol class="options">
+      ${p.options.map(
+        (label, i) => html`<li style="--pct: ${total ? Math.round((p.counts[i] / total) * 100) : 0}%">
+          <button ws-send hx-vals='{"poll": ${p.id}, "vote": ${i}}'>${label}</button>
+          <span class="bar">${p.counts[i]}</span>
+        </li>`,
+      )}
+    </ol>
+    <p class="muted">${total} ${total === 1 ? "vote" : "votes"}</p>`;
+};
+
+/** Appended on creation. */
+export const pollCard = (p: PollView) =>
+  html`<li class="msg poll" id="poll-${p.id}">${pollBody(p)}</li>`;
+
+/** Replaces the card above on every vote — same element, same id, so the two must
+ *  change together. */
+export const pollUpdate = (p: PollView) =>
+  html`<li class="msg poll" id="poll-${p.id}" hx-swap-oob="true">${pollBody(p)}</li>`;
+
+/** The one way anything reaches the message list. */
+export const append = (item: Html) =>
   html`<ul id="messages" hx-swap-oob="beforeend">
-    ${bubble(m)}
+    ${item}
   </ul>`;
 
 /** Private, to the offending sender only. Never broadcast. */
@@ -94,7 +127,8 @@ export const joinPage = (pod: Pod, error?: string) =>
     </main>`,
   );
 
-export const lobby = (pod: Pod, you: string, history: Message[]) =>
+/** History arrives pre-rendered because a slot can be a bubble or a poll card. */
+export const lobby = (pod: Pod, you: string, history: Html[]) =>
   layout(
     pod.name,
     html`<main class="pod" hx-ext="ws" ws-connect="/p/${pod.id}">
@@ -112,7 +146,7 @@ export const lobby = (pod: Pod, you: string, history: Message[]) =>
         class="messages"
         hx-on::oob-after-swap="this.lastElementChild?.scrollIntoView({ block: 'nearest' })"
       >
-        ${history.map(bubble)}
+        ${history}
       </ul>
       <p id="pod-error" class="error"></p>
       <form id="composer" ws-send hx-on::ws-after-send="this.reset()">
@@ -127,6 +161,7 @@ export const lobby = (pod: Pod, you: string, history: Message[]) =>
         />
         <button type="submit">Send</button>
       </form>
+      <p class="muted hint">Try <code>/poll "Lunch?" "Ramen" "Tacos"</code></p>
       <script src="/htmx.min.js"></script>
       <script src="/ws.min.js"></script>
     </main>`,

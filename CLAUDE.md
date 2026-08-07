@@ -133,7 +133,7 @@ must not abort a broadcast to the rest of the pod.
 
 Follow `pods plan.md`, adjusted for the DO model — Phase 5's "background worker
 polling SQLite" is now a single alarm, and Phase 6's Docker step is `wrangler
-deploy`. Current: Phase 2 (chat over WS done; presence and chosen aliases are not).
+deploy`. Current: Phase 4 (chat, presence and `/poll` are done; WebRTC is not).
 
 Don't build ahead of the current phase — no extension interface before there are
 two extensions, no config for values that have never changed.

@@ -2,7 +2,17 @@ import { DurableObject } from "cloudflare:workers";
 import schema from "../schema.sql";
 import { cleanAlias, parseIncoming } from "./ext";
 import { page, type Html } from "./html";
-import { errorFragment, joinPage, lobby, messageFragment, type Message } from "./views";
+import {
+  append,
+  bubble,
+  errorFragment,
+  joinPage,
+  lobby,
+  pollCard,
+  pollUpdate,
+  type Message,
+  type PollView,
+} from "./views";
 
 export interface Env {
   POD: DurableObjectNamespace<PodDO>;
@@ -125,7 +135,56 @@ export class PodDO extends DurableObject<Env> {
     const who = ws.deserializeAttachment() as Who | null;
     if (!who) return void ws.close(1011, "Unknown sender");
 
-    this.say(who, "chat", parsed.ok);
+    if ("chat" in parsed) return this.say(who, "chat", parsed.chat);
+    if ("poll" in parsed) return this.openPoll(who, parsed.poll.question, parsed.poll.options);
+    return this.castVote(ws, who, parsed.vote.poll, parsed.vote.option);
+  }
+
+  private openPoll(who: Who, question: string, options: string[]): void {
+    const poll = this.ctx.storage.sql
+      .exec<{ id: number }>(
+        "INSERT INTO polls (question, options) VALUES (?, ?) RETURNING id",
+        question,
+        JSON.stringify(options),
+      )
+      .one().id;
+    // The poll occupies a message slot so it keeps its place in the transcript.
+    this.say(who, "poll", String(poll), pollCard({ id: poll, question, options, counts: options.map(() => 0) }));
+  }
+
+  private castVote(ws: WebSocket, who: Who, pollId: number, option: number): void {
+    const poll = this.poll(pollId);
+    // A frame can name any poll and any index. Both have to be real.
+    if (!poll) return this.send(ws, errorFragment("That poll is gone."));
+    if (option >= poll.options.length) return this.send(ws, errorFragment("No such option."));
+
+    this.ctx.storage.sql.exec(
+      "INSERT OR REPLACE INTO votes (poll_id, user_id, choice) VALUES (?, ?, ?)",
+      pollId,
+      who.id,
+      option,
+    );
+    this.broadcast(pollUpdate(this.poll(pollId)!));
+  }
+
+  private poll(id: number): PollView | undefined {
+    const row = this.ctx.storage.sql
+      .exec<{ id: number; question: string; options: string }>(
+        "SELECT id, question, options FROM polls WHERE id = ?",
+        id,
+      )
+      .toArray()[0];
+    if (!row) return undefined;
+    const options = JSON.parse(row.options) as string[];
+    const counts = options.map(() => 0);
+    for (const v of this.ctx.storage.sql
+      .exec<{ choice: number; n: number }>(
+        "SELECT choice, COUNT(*) AS n FROM votes WHERE poll_id = ? GROUP BY choice",
+        id,
+      )
+      .toArray())
+      if (v.choice < counts.length) counts[v.choice] = v.n;
+    return { id: row.id, question: row.question, options, counts };
   }
 
   webSocketClose(ws: WebSocket, code: number, reason: string): void {
@@ -139,7 +198,7 @@ export class PodDO extends DurableObject<Env> {
   }
 
   /** Persist, then broadcast. Nobody sees a line the pod would lose on eviction. */
-  private say(who: Who, type: "chat" | "system", content: string): void {
+  private say(who: Who, type: "chat" | "system" | "poll", content: string, as?: Html): void {
     const created_at = Date.now();
     const id = this.ctx.storage.sql
       .exec<{ id: number }>(
@@ -150,7 +209,7 @@ export class PodDO extends DurableObject<Env> {
         created_at,
       )
       .one().id;
-    this.broadcast(messageFragment({ id, alias: who.alias, content, type, created_at }));
+    this.broadcast(append(as ?? bubble({ id, alias: who.alias, content, type, created_at })));
   }
 
   private socketsOf(userId: string): WebSocket[] {
@@ -167,8 +226,8 @@ export class PodDO extends DurableObject<Env> {
     return Date.now() >= pod.expires_at;
   }
 
-  private history(): Message[] {
-    return this.ctx.storage.sql
+  private history(): Html[] {
+    const rows = this.ctx.storage.sql
       .exec<Message>(
         `SELECT m.id, u.alias, m.content, m.type, m.created_at
            FROM messages m JOIN users u ON u.id = m.user_id
@@ -177,6 +236,13 @@ export class PodDO extends DurableObject<Env> {
       )
       .toArray()
       .reverse();
+
+    // ponytail: one extra query per poll row. Batch it if a pod ever holds hundreds.
+    return rows.flatMap((m) => {
+      if (m.type !== "poll") return [bubble(m)];
+      const poll = this.poll(Number(m.content));
+      return poll ? [pollCard(poll)] : []; // a poll that lost its row leaves no husk
+    });
   }
 
   /** One dead peer must not abort the broadcast to the rest of the pod. */

@@ -2,7 +2,41 @@ import { expect, test } from "vitest";
 import { cleanAlias, parseIncoming } from "../src/ext";
 
 test("takes the message field from an htmx ws-send payload", () => {
-  expect(parseIncoming(`{"message":"  hi  ","HEADERS":{}}`)).toEqual({ ok: "hi" });
+  expect(parseIncoming(`{"message":"  hi  ","HEADERS":{}}`)).toEqual({ chat: "hi" });
+});
+
+test("parses a poll command", () => {
+  expect(parseIncoming(JSON.stringify({ message: `/poll "Lunch?" "Ramen" "Tacos"` }))).toEqual({
+    poll: { question: "Lunch?", options: ["Ramen", "Tacos"] },
+  });
+  // Case-insensitive, and a leading "//" is an escape hatch for a literal slash.
+  expect(parseIncoming(JSON.stringify({ message: `/POLL "Q" "a" "b"` }))).toHaveProperty("poll");
+  expect(parseIncoming(JSON.stringify({ message: "//poll is a command" }))).toEqual({
+    chat: "/poll is a command",
+  });
+});
+
+test("a bad command answers the sender instead of the pod", () => {
+  const bad = (message: string) => parseIncoming(JSON.stringify({ message }));
+  for (const message of [
+    "/poll",
+    "/poll ", // no args
+    `/poll "Q"`, // no options
+    `/poll "Q" "only one"`,
+    `/poll "Q" "a" "b" "c" "d" "e" "f" "g"`, // over the cap
+    `/poll "Q" "same" "same"`, // duplicates make the tally meaningless
+    `/poll "Q" "a" "b`, // unbalanced quote
+    `/poll Q a b`, // no quotes at all
+    `/nope "Q" "a" "b"`, // unknown command
+    "/",
+  ])
+    expect(bad(message), message).toHaveProperty("error");
+});
+
+test("parses a vote, and rejects a hand-built one", () => {
+  expect(parseIncoming(`{"poll":"3","vote":"1"}`)).toEqual({ vote: { poll: 3, option: 1 } });
+  for (const frame of [`{"poll":"x","vote":"1"}`, `{"poll":"3","vote":"-1"}`, `{"poll":"3","vote":"1.5"}`])
+    expect(parseIncoming(frame), frame).toHaveProperty("error");
 });
 
 test("stays quiet on anything that isn't a message", () => {
@@ -29,5 +63,5 @@ test("rejects an oversized message back to the sender", () => {
   const parsed = parseIncoming(JSON.stringify({ message: "x".repeat(2001) }));
   expect(parsed).toHaveProperty("error");
   // 2000 exactly still passes.
-  expect(parseIncoming(JSON.stringify({ message: "x".repeat(2000) }))).toHaveProperty("ok");
+  expect(parseIncoming(JSON.stringify({ message: "x".repeat(2000) }))).toHaveProperty("chat");
 });

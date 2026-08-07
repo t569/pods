@@ -115,6 +115,63 @@ header {
   font-variant-numeric: tabular-nums;
 }
 
+.poll {
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.75rem 0.9rem;
+}
+
+.poll .q {
+  margin: 0 0 0.6rem;
+  font-weight: 600;
+}
+
+.poll .options {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.poll .options li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.poll button {
+  margin: 0;
+  text-align: left;
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--accent) 30%, transparent) var(--pct, 0%),
+    transparent var(--pct, 0%)
+  );
+  border-color: var(--line);
+  color: inherit;
+}
+
+.poll .bar {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.poll .muted {
+  margin: 0.6rem 0 0;
+}
+
+.hint {
+  margin: 0.4rem 0 0;
+}
+
+.hint code {
+  font-size: 0.85em;
+}
+
 .error {
   margin: 0;
   color: light-dark(#a2231d, #f08a80);

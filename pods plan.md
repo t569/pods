@@ -36,10 +36,10 @@ Native feel. Absolute privacy. Built for quick collaboration.
 
 ### Phase 3: The Extensibility Framework ("Run Anything")
 **Goal:** Allow new features (polls, code runners, etc.) to be dropped in seamlessly.
-- [ ] ~~Define an `Extension` interface/trait~~ — deferred until there are two extensions to share it. One implementation is not an interface.
-- [ ] Implement a command parser (e.g., `/poll "What should we build?" "Option A" "Option B"`). Handle unbalanced quotes, unknown commands, zero options, absurd option counts. An unparseable command is a private error to the sender, never a broadcast.
-- [ ] Dispatch recognized commands to functions returning specialized HTML blocks — a `switch` until it hurts.
-- [ ] Broadcast these custom HTML blocks through the same WebSocket pipeline.
+- [x] ~~Define an `Extension` interface/trait~~ — deferred until there are two extensions to share it. One implementation is not an interface.
+- [x] Implement a command parser (e.g., `/poll "What should we build?" "Option A" "Option B"`). Handle unbalanced quotes, unknown commands, zero options, absurd option counts. An unparseable command is a private error to the sender, never a broadcast.
+- [x] Dispatch recognized commands to functions returning specialized HTML blocks — a `switch` until it hurts.
+- [x] Broadcast these custom HTML blocks through the same WebSocket pipeline. — a poll occupies a message slot, so it keeps its place in the transcript and in the export.
 
 ### Phase 4: Peer-to-Peer Media (WebRTC)
 **Goal:** Enable heavy video/audio without routing it through the server.
