@@ -45,9 +45,11 @@ public/            htmx.min.js, ws.min.js, rtc.js, style.css
 wrangler.jsonc
 ```
 
-Commands: `npx wrangler dev`, `npx wrangler deploy`, `npx vitest`.
+Commands: `npx wrangler dev`, `npx wrangler deploy`, `npx vitest`. Working on the code
+is documented in `README.md`; shipping it in `DEPLOYMENT.md`.
 
-`npm run test:video` is the browser half: two Chrome contexts with a fake camera,
+`npm run test:wire` is the socket protocol at the wire level (raw WebSockets, no
+browser); `npm run test:video` is the browser half: two Chrome contexts with a fake camera,
 covering WebRTC and the htmx paths a wire-level test cannot reach (the composer,
 and vote buttons that arrived by OOB swap). It needs `wrangler dev` already running
 and drives the installed Chrome, so it downloads no browser. Anything touching

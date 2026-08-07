@@ -6,6 +6,7 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "vitest run",
+    "test:wire": "node test/wire.mjs",
     "test:video": "node test/video.browser.mjs"
   },
   "devDependencies": {
