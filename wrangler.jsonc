@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pods",
+  "main": "src/index.ts",
+  // >= 2026-02-24 so deleteAll() cancels a pending alarm. Never lower this.
+  "compatibility_date": "2026-02-24",
+  "assets": { "directory": "public/" },
+  "durable_objects": {
+    "bindings": [{ "name": "POD", "class_name": "PodDO" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PodDO"] }],
+  "rules": [{ "type": "Text", "globs": ["**/*.sql"] }]
+}
