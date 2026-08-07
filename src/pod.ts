@@ -12,12 +12,14 @@ import {
   peerList,
   pollCard,
   pollUpdate,
+  sunsetNotice,
   type Message,
   type PollView,
 } from "./views";
 
 export interface Env {
   POD: DurableObjectNamespace<PodDO>;
+  EXPORTS: R2Bucket;
 }
 
 export type Pod = {
@@ -49,17 +51,21 @@ export class PodDO extends DurableObject<Env> {
     ctx.storage.sql.exec(schema);
   }
 
-  /** Called once by the router at creation. Idempotent: rowid 1 or nothing, so a
-   *  retried create can never re-arm a live pod's clock. */
-  init(id: string, name: string, ttlMinutes: number): void {
+  /** Called once by the router at creation. Idempotent: a pod that already exists is
+   *  left alone, so a retried create can never re-arm a live pod's clock. */
+  async init(id: string, name: string, ttlMinutes: number): Promise<void> {
+    if (this.pod()) return;
     const now = Date.now();
+    const expiresAt = now + ttlMinutes * 60_000;
     this.ctx.storage.sql.exec(
       "INSERT OR IGNORE INTO pod (rowid, id, name, created_at, expires_at) VALUES (1, ?, ?, ?, ?)",
       id,
       name,
       now,
-      now + ttlMinutes * 60_000,
+      expiresAt,
     );
+    // The whole TTL mechanism: one alarm, fires once, no polling and nothing to scan.
+    await this.ctx.storage.setAlarm(expiresAt);
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -112,6 +118,76 @@ export class PodDO extends DurableObject<Env> {
 
   /** Identity comes from the cookie, not the socket, so a hibernation drop and
    *  reconnect lands on the same person instead of minting a new guest. */
+  /** The sunset. Cloudflare retries a failed alarm, so every stage is safe to re-enter:
+   *  the pod row is the "not finished" marker, the export key is deterministic so a
+   *  retry overwrites instead of duplicating, and the nuke is last. */
+  async alarm(): Promise<void> {
+    const pod = this.pod();
+    if (!pod) return; // a retry after the nuke has nothing left to do
+
+    // Freeze. Expiry is the frozen flag — every write path already checks it and it
+    // has passed — and closing the sockets means nothing can arrive mid-export either.
+    for (const ws of this.ctx.getWebSockets()) {
+      this.send(ws, sunsetNotice(pod));
+      try {
+        ws.close(1001, "Pod ended");
+      } catch {}
+    }
+
+    // Invariant #1: the export is awaited and confirmed before anything is deleted.
+    await this.env.EXPORTS.put(`exports/${pod.id}.json`, JSON.stringify(this.compound(pod)), {
+      httpMetadata: { contentType: "application/json" },
+    });
+
+    // Only now. deleteAll() drops the database and the pending alarm with it.
+    await this.ctx.storage.deleteAll();
+
+    // The tables went too, and this object is still warm — the constructor that
+    // creates them only runs on a cold start. Put the empty shell back so anyone
+    // still holding the URL gets a clean 404 instead of "no such table".
+    this.ctx.storage.sql.exec(schema);
+  }
+
+  /** ponytail: the log is the transcript, the participants and the poll results —
+   *  facts, all of them. Guessing "action items" out of chat with keyword heuristics
+   *  would be a bug farm; if this ever needs a real summary it needs a model, not
+   *  regexes, and that is a decision with its own privacy argument. */
+  private compound(pod: Pod) {
+    const sql = this.ctx.storage.sql;
+    const polls = sql
+      .exec<{ id: number }>("SELECT id FROM polls ORDER BY id")
+      .toArray()
+      .map(({ id }) => this.viewFor(this.poll(id)!));
+    const questions = new Map(polls.map((p) => [String(p.id), p.question]));
+
+    return {
+      pod: { id: pod.id, name: pod.name, created_at: pod.created_at, expires_at: pod.expires_at },
+      exported_at: Date.now(),
+      // Aliases only. The user ids were random and per-pod; they identify nothing.
+      participants: sql
+        .exec<{ alias: string; messages: number }>(
+          `SELECT u.alias, COUNT(m.id) AS messages
+             FROM users u LEFT JOIN messages m ON m.user_id = u.id AND m.type = 'chat'
+            GROUP BY u.id ORDER BY u.alias`,
+        )
+        .toArray(),
+      polls: polls.map(({ question, options, counts }) => ({ question, options, counts })),
+      transcript: sql
+        .exec<{ alias: string; type: string; content: string; created_at: number }>(
+          `SELECT u.alias, m.type, m.content, m.created_at
+             FROM messages m JOIN users u ON u.id = m.user_id ORDER BY m.id`,
+        )
+        .toArray()
+        .map((m) => ({
+          at: new Date(m.created_at).toISOString(),
+          alias: m.alias,
+          type: m.type,
+          // A poll line stores its poll id; a transcript wants the question.
+          content: m.type === "poll" ? (questions.get(m.content) ?? m.content) : m.content,
+        })),
+    };
+  }
+
   private whoFrom(req: Request): Person | undefined {
     const id = req.headers.get("Cookie")?.match(new RegExp(`(?:^|; )${COOKIE}=([^;]*)`))?.[1];
     if (!id) return undefined;

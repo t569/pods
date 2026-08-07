@@ -50,14 +50,15 @@ Native feel. Absolute privacy. Built for quick collaboration.
 
 ### Phase 5: The Sunset Protocol (Compounding & Nuke)
 **Goal:** Automate the end-of-life cycle for expired pods.
-- [ ] ~~Background worker polling for expired pods~~ — `ctx.storage.setAlarm(expiresAt)`, armed at creation, fires once. No polling, no cron, no cross-pod table to scan.
-- [ ] **The Lock:** Write the frozen flag to storage *before* the first `await`, then close all sockets. Every write path re-checks frozen **after** its own awaits — a message can arrive mid-sunset.
-- [ ] **The Compounder:** Extract all messages and extension data into the "meaningful stuff" (action items, decisions, code snippets).
-- [ ] **The Export:** `put` the JSON to R2 at the deterministic key `exports/{podId}.json`, awaited and confirmed. A retried alarm overwrites instead of duplicating.
-- [ ] **The Nuke:** `ctx.storage.deleteAll()` — only after the export resolves, never in parallel. No table list to maintain, and it wipes the DB itself.
+- [x] ~~Background worker polling for expired pods~~ — `ctx.storage.setAlarm(expiresAt)`, armed at creation, fires once. No polling, no cron, no cross-pod table to scan.
+- [x] **The Lock:** ~~Write the frozen flag to storage~~ — frozen *is* expired. Every write path already checks `expires_at`, so there is no second flag to keep in sync, and the alarm closes the sockets before it exports.
+- [x] **The Compounder:** Extract all messages and extension data into the log. **No summariser.** The export is the transcript, the participants and the poll results — facts. Guessing "action items" out of chat with keyword heuristics is a bug farm; a real summary needs a model, and that is a privacy decision, not a coding one.
+- [x] **The Export:** `put` the JSON to R2 at the deterministic key `exports/{podId}.json`, awaited and confirmed. A retried alarm overwrites instead of duplicating.
+- [x] **The Nuke:** `ctx.storage.deleteAll()` — only after the export resolves, never in parallel. No table list to maintain, and it wipes the DB itself. The empty schema is put back afterwards, because the object is still warm and its constructor will not run again.
 
 ### Phase 6: Hardening & Deployment
 **Goal:** Prepare for production.
 - [ ] ~~Docker~~ — `wrangler deploy`. No container, no volume, no worker process to supervise.
-- [ ] Write integration tests verifying the alarm exports then wipes, using `@cloudflare/vitest-pool-workers` (real alarms and hibernation). Verify lifecycle behaviour with `wrangler dev --remote`; local Miniflare timing lies.
+- [x] Write integration tests verifying the alarm exports then wipes, using `@cloudflare/vitest-pool-workers` (real alarms and hibernation).
+- [ ] Verify lifecycle behaviour against `wrangler dev --remote` before trusting local timings, and create the `pods-exports` R2 bucket — `wrangler deploy` will not create it for you.
 - [ ] Polish the UI/UX (CSS styling, transition animations).

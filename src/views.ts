@@ -118,6 +118,14 @@ export const peerList = (peers: { peer: string; alias: string }[], full: boolean
     ${peers.map((p) => html`<li data-peer="${p.peer}">${p.alias}</li>`)}
   </ul>`;
 
+/** The last thing a pod ever says. It replaces the element that owns `ws-connect`,
+ *  so htmx has nothing left to reconnect to once the socket closes. */
+export const sunsetNotice = (pod: Pod) =>
+  html`<main id="pod" hx-swap-oob="true" class="centered">
+    <h1>${pod.name}</h1>
+    <p class="muted">This pod has ended. Everything in it has been wiped.</p>
+  </main>`;
+
 /** Private, to the offending sender only. Never broadcast. */
 export const errorFragment = (text: string) =>
   html`<p id="pod-error" class="error" hx-swap-oob="true">${text}</p>`;
@@ -156,7 +164,7 @@ export const joinPage = (pod: Pod, error?: string) =>
 export const lobby = (pod: Pod, you: string, history: Html[]) =>
   layout(
     pod.name,
-    html`<main class="pod" hx-ext="ws" ws-connect="/p/${pod.id}">
+    html`<main id="pod" class="pod" hx-ext="ws" ws-connect="/p/${pod.id}">
       <header>
         <h1>${pod.name}</h1>
         <p class="muted">

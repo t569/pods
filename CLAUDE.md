@@ -38,7 +38,7 @@ src/index.ts       Worker router: create pod, join pod, WS upgrade → DO
 src/pod.ts         PodDO — WS handlers, alarm, sunset pipeline
 src/html.ts        html`` tagged template, auto-escaping
 src/views.ts       HTML fragments (message bubble, lobby, poll)
-src/ext.ts         command parser + extensions
+src/ext.ts         wire parser: chat, /poll, votes, signalling
 schema.sql         DO SQLite schema
 public/            htmx.min.js, ws.min.js, rtc.js, style.css
 wrangler.jsonc
@@ -69,9 +69,10 @@ feature, write this list first and then write code that handles each line:
 Then pick the smallest implementation that satisfies all four. A case you
 consciously decline gets a `// ponytail:` comment naming the ceiling, not silence.
 
-Every branch, parser, and lifecycle path leaves one runnable check behind. Alarm
-and hibernation behaviour needs `@cloudflare/vitest-pool-workers` to test for
-real — add it when we write the first sunset test, not before.
+Every branch, parser, and lifecycle path leaves one runnable check behind. The suite
+runs inside workerd via `@cloudflare/vitest-pool-workers`, so alarms, storage and R2
+are the real things — `test/sunset.test.ts` drives the whole sunset and then asserts
+the pod is gone.
 
 ## Invariants (never violate)
 
@@ -139,7 +140,8 @@ must not abort a broadcast to the rest of the pod.
 
 Follow `pods plan.md`, adjusted for the DO model — Phase 5's "background worker
 polling SQLite" is now a single alarm, and Phase 6's Docker step is `wrangler
-deploy`. Current: Phase 5.
+deploy`. Current: Phase 6. Before the first deploy, create the `pods-exports` R2
+bucket — `wrangler deploy` will not create it for you.
 
 Don't build ahead of the current phase — no extension interface before there are
 two extensions, no config for values that have never changed.

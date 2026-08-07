@@ -8,6 +8,7 @@
   "durable_objects": {
     "bindings": [{ "name": "POD", "class_name": "PodDO" }]
   },
+  "r2_buckets": [{ "binding": "EXPORTS", "bucket_name": "pods-exports" }],
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PodDO"] }],
   // fallthrough keeps wrangler's default Text rules (.txt/.html) alongside this one.
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }]
