@@ -1,6 +1,15 @@
 import { DurableObject } from "cloudflare:workers";
 import schema from "../schema.sql";
-import { cleanAlias, MAX_PEERS, parseIncoming, type Signal } from "./ext";
+import {
+  cleanAlias,
+  cleanFilename,
+  MAX_FILE,
+  MAX_PEERS,
+  parseIncoming,
+  safeMime,
+  type AdminAction,
+  type Signal,
+} from "./ext";
 import { page, type Html } from "./html";
 import {
   append,
@@ -9,10 +18,14 @@ import {
   joinPage,
   lobby,
   meFragment,
+  memberList,
   peerList,
   pollCard,
   pollUpdate,
+  removedNotice,
   sunsetNotice,
+  typingNote,
+  type Member,
   type Message,
   type PollView,
 } from "./views";
@@ -29,10 +42,13 @@ export type Pod = {
   name: string;
   created_at: number;
   expires_at: number;
+  /** Group setting: only admins may send. */
+  locked: number;
 };
 
-/** Who you are in this pod, from the cookie. */
-type Person = { id: string; alias: string };
+/** Who you are in this pod, from the cookie. Admin is per pod and nothing else —
+ *  it is the person who opened the pod, not a user of the product. */
+type Person = { id: string; alias: string; is_admin: number };
 
 /** Per-socket identity. Class fields die on hibernation; this lives in the socket.
  *  `peer` is per *socket*, not per person: two tabs are two ends of a video mesh. */
@@ -80,6 +96,7 @@ export class PodDO extends DurableObject<Env> {
     if (this.expired(pod)) return new Response("Pod expired", { status: 410 });
 
     const who = this.whoFrom(req);
+    const path = new URL(req.url).pathname;
 
     if (req.headers.get("Upgrade")?.toLowerCase() === "websocket") {
       // No identity, no socket. The page they came from would have sent them to /join.
@@ -87,10 +104,76 @@ export class PodDO extends DurableObject<Env> {
       return this.open(who);
     }
 
-    if (new URL(req.url).pathname.endsWith("/join") && req.method === "POST")
-      return this.enrol(req, pod);
+    if (path.endsWith("/join") && req.method === "POST") return this.enrol(req, pod);
 
-    return who ? page(lobby(pod, who.alias, this.history(who.id))) : page(joinPage(pod));
+    const wanted = path.match(/\/a\/(\d+)$/);
+    const uploading = path.endsWith("/upload") && req.method === "POST";
+    // Anyone with the link can ask for a name. Everything else needs one — and a
+    // removed identity stops resolving, so this is also where they land.
+    if (!who)
+      return uploading || wanted
+        ? new Response("Join the pod first", { status: 401 })
+        : page(joinPage(pod));
+
+    if (uploading) return this.upload(req, pod, who);
+    if (wanted) return this.serve(Number(wanted[1]));
+
+    return page(lobby(pod, who.alias, this.history(who.id, pod.id)));
+  }
+
+  /** An attachment goes over HTTP, not the socket: a megabyte through `webSocketMessage`
+   *  would spend the pod's request budget and htmx's channel is text-only anyway. */
+  private async upload(req: Request, pod: Pod, who: Person): Promise<Response> {
+    const form = await req.formData();
+    const file = form.get("file");
+    if (!(file instanceof File) || file.size === 0) return new Response("No file", { status: 400 });
+    if (file.size > MAX_FILE)
+      return new Response(`Too large — ${MAX_FILE / 1000} KB max`, { status: 413 });
+    const bytes = await file.arrayBuffer();
+
+    // Two awaits above, so nothing learned before them is still trustworthy: the pod
+    // may have sunset, and the sender may have been removed or the pod locked.
+    const fresh = this.pod();
+    if (!fresh || this.expired(fresh)) return new Response("Pod expired", { status: 410 });
+    const me = this.person(who.id);
+    if (!me) return new Response("You are not in this pod", { status: 403 });
+    if (fresh.locked && !me.is_admin)
+      return new Response("Only admins can send right now", { status: 403 });
+
+    const name = cleanFilename(form.get("name") ?? file.name);
+    const { mime } = safeMime(file.type);
+    const id = this.say(me, "file", name, fresh.id, { mime, size: bytes.byteLength });
+    this.ctx.storage.sql.exec(
+      "INSERT INTO files (message_id, mime, size, bytes) VALUES (?, ?, ?, ?)",
+      id,
+      mime,
+      bytes.byteLength,
+      bytes,
+    );
+    return new Response(null, { status: 204 });
+  }
+
+  /** Behind the same cookie as the chat: `who` was checked before this ran. The type
+   *  is one of the handful we recognise, never the one the uploader claimed. */
+  private serve(id: number): Response {
+    const row = this.ctx.storage.sql
+      .exec<{ mime: string; size: number; bytes: ArrayBuffer; content: string }>(
+        `SELECT f.mime, f.size, f.bytes, m.content
+           FROM files f JOIN messages m ON m.id = f.message_id
+          WHERE f.message_id = ?`,
+        id,
+      )
+      .toArray()[0];
+    if (!row) return new Response("Not found", { status: 404 });
+    const { mime, kind } = safeMime(row.mime);
+    return new Response(row.bytes, {
+      headers: {
+        "content-type": mime,
+        // Percent-encoded: a filename is user text and a header is ASCII.
+        "content-disposition": `${kind === "doc" ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(row.content)}`,
+        "cache-control": "private, no-store",
+      },
+    });
   }
 
   /** Mint an identity for this pod only. The cookie's Path scopes it to this pod, so
@@ -104,7 +187,16 @@ export class PodDO extends DurableObject<Env> {
     if (!alias) return page(joinPage(fresh, "Pick a name first."), { status: 400 });
 
     const id = crypto.randomUUID();
-    this.ctx.storage.sql.exec("INSERT INTO users (id, alias) VALUES (?, ?)", id, alias);
+    // Whoever opens the pod runs it, the way the person who starts a group does.
+    const first = this.ctx.storage.sql
+      .exec<{ n: number }>("SELECT COUNT(*) AS n FROM users WHERE kicked = 0")
+      .one().n === 0;
+    this.ctx.storage.sql.exec(
+      "INSERT INTO users (id, alias, is_admin) VALUES (?, ?, ?)",
+      id,
+      alias,
+      first ? 1 : 0,
+    );
     const url = new URL(req.url);
     const secure = url.protocol === "https:" ? "; Secure" : "";
     return new Response(null, {
@@ -153,7 +245,10 @@ export class PodDO extends DurableObject<Env> {
     this.ctx.storage.sql.exec(schema);
   }
 
-  /** ponytail: the log is the transcript, the participants and the poll results —
+  /** Attachments are named in the transcript, never carried into it: an export is a
+   *  record someone keeps, and the promise was that the bytes leave with the pod.
+   *
+   *  ponytail: the log is the transcript, the participants and the poll results —
    *  facts, all of them. Guessing "action items" out of chat with keyword heuristics
    *  would be a bug farm; if this ever needs a real summary it needs a model, not
    *  regexes, and that is a decision with its own privacy argument. */
@@ -195,9 +290,15 @@ export class PodDO extends DurableObject<Env> {
 
   private whoFrom(req: Request): Person | undefined {
     const id = req.headers.get("Cookie")?.match(new RegExp(`(?:^|; )${COOKIE}=([^;]*)`))?.[1];
-    if (!id) return undefined;
+    return id ? this.person(id) : undefined;
+  }
+
+  /** ponytail: a removed identity stops resolving, so their cookie is dead — but the
+   *  pod URL *is* the invite, so they can walk back in under a new name. A removal that
+   *  sticks needs a rotating invite link, which is a Phase 7 decision. */
+  private person(id: string): Person | undefined {
     return this.ctx.storage.sql
-      .exec<Person>("SELECT id, alias FROM users WHERE id = ?", id)
+      .exec<Person>("SELECT id, alias, is_admin FROM users WHERE id = ? AND kicked = 0", id)
       .toArray()[0];
   }
 
@@ -213,9 +314,26 @@ export class PodDO extends DurableObject<Env> {
     this.ctx.acceptWebSocket(server);
     // Its own peer id first: rtc.js needs it to know which end of a pair calls.
     this.send(server, meFragment(who.peer));
-    if (!alreadyHere) this.say(who, "system", "joined");
+    if (!alreadyHere) this.say(who, "system", "joined", this.pod()!.id);
     this.roster();
+    this.members();
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** Who is in the pod, as opposed to which sockets are open. Rendered per viewer
+   *  because only an admin is offered the buttons. */
+  private members(): void {
+    const online = new Set(
+      this.ctx.getWebSockets().map((ws) => (ws.deserializeAttachment() as Who | null)?.id),
+    );
+    const rows = this.ctx.storage.sql
+      .exec<Omit<Member, "online">>(
+        "SELECT id, alias, is_admin FROM users WHERE kicked = 0 ORDER BY is_admin DESC, alias",
+      )
+      .toArray()
+      .map((m) => ({ ...m, online: online.has(m.id) }));
+    const locked = !!this.pod()?.locked;
+    this.broadcast((viewer) => memberList(rows, rows.find((m) => m.id === viewer?.id), locked));
   }
 
   /** Every socket gets the list of *other* peers — so nobody has to filter themselves
@@ -264,13 +382,71 @@ export class PodDO extends DurableObject<Env> {
     const who = ws.deserializeAttachment() as Who | null;
     if (!who) return void ws.close(1011, "Unknown sender");
 
-    if ("chat" in parsed) return this.say(who, "chat", parsed.chat);
-    if ("poll" in parsed) return this.openPoll(who, parsed.poll.question, parsed.poll.options);
     if ("signal" in parsed) return this.relay(who, parsed.signal);
-    return this.castVote(ws, who, parsed.vote.poll, parsed.vote.option);
+
+    // The attachment is a snapshot from connect time; the row is the authority on who
+    // they are now. Removed mid-session, or demoted, lands here.
+    const me = this.person(who.id);
+    if (!me) {
+      this.send(ws, removedNotice(pod));
+      return void ws.close(4003, "Removed from pod");
+    }
+    if (pod.locked && !me.is_admin && ("chat" in parsed || "poll" in parsed))
+      return this.send(ws, errorFragment("Only admins can send messages right now."));
+
+    if ("typing" in parsed) return this.typing(me);
+    if ("admin" in parsed) return this.moderate(ws, me, pod, parsed.admin);
+    if ("chat" in parsed) return void this.say(me, "chat", parsed.chat, pod.id);
+    if ("poll" in parsed) return this.openPoll(me, parsed.poll.question, parsed.poll.options, pod.id);
+    return this.castVote(ws, me, parsed.vote.poll, parsed.vote.option);
   }
 
-  private openPoll(who: Who, question: string, options: string[]): void {
+  /** Everyone but the typist's own tabs. Nothing is stored: a typing notice that
+   *  outlived its socket would be a lie the pod had to remember to correct. */
+  private typing(me: Person): void {
+    for (const ws of this.ctx.getWebSockets()) {
+      const them = ws.deserializeAttachment() as Who | null;
+      if (them && them.id !== me.id) this.send(ws, typingNote(me.alias));
+    }
+  }
+
+  /** Pod-local moderation. Re-checks the sender's admin row itself — the panel only
+   *  decides what to draw, never what is allowed. */
+  private moderate(ws: WebSocket, me: Person, pod: Pod, action: AdminAction): void {
+    if (!me.is_admin) return this.send(ws, errorFragment("Only an admin can do that."));
+
+    if (action.kind === "lock") {
+      this.ctx.storage.sql.exec("UPDATE pod SET locked = ? WHERE rowid = 1", action.locked ? 1 : 0);
+      this.say(me, "system", action.locked ? "locked the pod" : "unlocked the pod", pod.id);
+      return this.members();
+    }
+
+    const target = this.person(action.user);
+    if (!target) return this.send(ws, errorFragment("They are not in this pod."));
+    if (target.id === me.id) return this.send(ws, errorFragment("That one is about you."));
+
+    if (action.kind === "promote") {
+      this.ctx.storage.sql.exec("UPDATE users SET is_admin = 1 WHERE id = ?", target.id);
+      this.say(me, "system", `made ${target.alias} an admin`, pod.id);
+      return this.members();
+    }
+
+    // An admin is not removable by another admin — the pod would have a way to end up
+    // with nobody able to unlock it.
+    if (target.is_admin) return this.send(ws, errorFragment("An admin cannot be removed."));
+    this.ctx.storage.sql.exec("UPDATE users SET kicked = 1 WHERE id = ?", target.id);
+    for (const sock of this.socketsOf(target.id)) {
+      this.send(sock, removedNotice(pod));
+      try {
+        sock.close(4003, "Removed from pod");
+      } catch {}
+    }
+    this.say(me, "system", `removed ${target.alias}`, pod.id);
+    this.roster();
+    this.members();
+  }
+
+  private openPoll(who: Person, question: string, options: string[], podId: string): void {
     const poll = this.ctx.storage.sql
       .exec<{ id: number }>(
         "INSERT INTO polls (question, options) VALUES (?, ?) RETURNING id",
@@ -279,10 +455,10 @@ export class PodDO extends DurableObject<Env> {
       )
       .one().id;
     // The poll occupies a message slot so it keeps its place in the transcript.
-    this.say(who, "poll", String(poll), pollCard({ id: poll, question, options, counts: options.map(() => 0) }));
+    this.say(who, "poll", String(poll), podId, undefined, pollCard({ id: poll, question, options, counts: options.map(() => 0) }));
   }
 
-  private castVote(ws: WebSocket, who: Who, pollId: number, option: number): void {
+  private castVote(ws: WebSocket, who: Person, pollId: number, option: number): void {
     const poll = this.poll(pollId);
     // A frame can name any poll and any index. Both have to be real.
     if (!poll) return this.send(ws, errorFragment("That poll is gone."));
@@ -298,10 +474,7 @@ export class PodDO extends DurableObject<Env> {
     // Tallies are the same for everyone, but "you voted for this" is not — so this
     // one broadcast is rendered per recipient.
     const fresh = this.poll(pollId)!;
-    for (const peer of this.ctx.getWebSockets()) {
-      const them = peer.deserializeAttachment() as Who | null;
-      this.send(peer, pollUpdate(this.viewFor(fresh, them?.id)));
-    }
+    this.broadcast((viewer) => pollUpdate(this.viewFor(fresh, viewer?.id)));
   }
 
   private poll(id: number): Poll | undefined {
@@ -342,14 +515,26 @@ export class PodDO extends DurableObject<Env> {
     try {
       ws.close(code === 1006 ? 1000 : code, reason);
     } catch {}
-    // Their other tabs still count as present. Only the last one leaves.
-    if (who && !this.socketsOf(who.id).some((other) => other !== ws)) this.say(who, "system", "left");
+    // Their other tabs still count as present. Only the last one leaves. A removed
+    // person has no row left to announce.
+    const still = who && this.person(who.id);
+    if (still && !this.socketsOf(who.id).some((other) => other !== ws))
+      this.say(still, "system", "left", this.pod()?.id ?? "");
     // One fewer peer to call, whether or not the person left.
     this.roster(ws);
+    this.members();
   }
 
-  /** Persist, then broadcast. Nobody sees a line the pod would lose on eviction. */
-  private say(who: Who, type: "chat" | "system" | "poll", content: string, as?: Html): void {
+  /** Persist, then broadcast. Nobody sees a line the pod would lose on eviction.
+   *  Returns the message id, which an attachment needs to hang its bytes on. */
+  private say(
+    who: Person,
+    type: "chat" | "system" | "poll" | "file",
+    content: string,
+    podId: string,
+    file?: { mime: string; size: number },
+    as?: Html,
+  ): number {
     const created_at = Date.now();
     const id = this.ctx.storage.sql
       .exec<{ id: number }>(
@@ -360,7 +545,10 @@ export class PodDO extends DurableObject<Env> {
         created_at,
       )
       .one().id;
-    this.broadcast(append(as ?? bubble({ id, alias: who.alias, content, type, created_at })));
+    const row: Message = { id, user_id: who.id, alias: who.alias, content, type, created_at, ...file };
+    // Rendered per recipient: your own lines sit on the other side of the thread.
+    this.broadcast((viewer) => append(as ?? bubble(row, viewer?.id === who.id, podId)));
+    return id;
   }
 
   private socketsOf(userId: string): WebSocket[] {
@@ -377,11 +565,14 @@ export class PodDO extends DurableObject<Env> {
     return Date.now() >= pod.expires_at;
   }
 
-  private history(viewer: string): Html[] {
+  private history(viewer: string, podId: string): Html[] {
+    // The join reaches the file's type and size; the bytes stay in their row.
     const rows = this.ctx.storage.sql
       .exec<Message>(
-        `SELECT m.id, u.alias, m.content, m.type, m.created_at
-           FROM messages m JOIN users u ON u.id = m.user_id
+        `SELECT m.id, m.user_id, u.alias, m.content, m.type, m.created_at, f.mime, f.size
+           FROM messages m
+           JOIN users u ON u.id = m.user_id
+      LEFT JOIN files f ON f.message_id = m.id
           ORDER BY m.id DESC LIMIT ?`,
         HISTORY,
       )
@@ -390,16 +581,20 @@ export class PodDO extends DurableObject<Env> {
 
     // ponytail: one extra query per poll row. Batch it if a pod ever holds hundreds.
     return rows.flatMap((m) => {
-      if (m.type !== "poll") return [bubble(m)];
+      if (m.type !== "poll") return [bubble(m, m.user_id === viewer, podId)];
       const poll = this.poll(Number(m.content));
       // A poll that lost its row leaves no husk.
       return poll ? [pollCard(this.viewFor(poll, viewer))] : [];
     });
   }
 
-  /** One dead peer must not abort the broadcast to the rest of the pod. */
-  private broadcast(fragment: Html): void {
-    for (const ws of this.ctx.getWebSockets()) this.send(ws, fragment);
+  /** One dead peer must not abort the broadcast to the rest of the pod. A function
+   *  renders once per recipient — for the things that differ by who is reading. */
+  private broadcast(make: Html | ((viewer?: Who) => Html)): void {
+    for (const ws of this.ctx.getWebSockets()) {
+      const them = (ws.deserializeAttachment() as Who | null) ?? undefined;
+      this.send(ws, typeof make === "function" ? make(them) : make);
+    }
   }
 
   private send(ws: WebSocket, fragment: Html): void {

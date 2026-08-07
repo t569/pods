@@ -93,6 +93,56 @@ await ada.page.locator(".poll button", { hasText: "Tacos" }).click();
 await bob.page.waitForFunction(() => document.querySelector(".poll")?.textContent.includes("2 votes"));
 console.log("poll voting in a browser ok");
 
+// 3b. Typing: a throttled ping from one composer, a named line on the other page.
+await ada.page.type("#composer input", "half a thought");
+await bob.page
+  .waitForFunction(() => document.querySelector("#typing")?.textContent.includes("Ada is typing"))
+  .catch(() => assert.fail("Bob never saw Ada typing"));
+assert.equal(await ada.page.locator("#typing").textContent(), "", "and never about yourself");
+// Nothing sends a "stopped" frame; the line ages out on the receiving page.
+await bob.page
+  .waitForFunction(() => document.querySelector("#typing")?.textContent.trim() === "", null, {
+    timeout: 8000,
+  })
+  .catch(() => assert.fail("the typing line never cleared"));
+console.log("typing indicator ok");
+
+// 3c. The emoji strip writes into the composer — a real listener, no hx-on::.
+await ada.page.fill("#composer input", "");
+await ada.page.click("#emoji summary");
+await ada.page.click('.emoji-key[data-emoji="🎉"]');
+assert.equal(await ada.page.locator("#composer input").inputValue(), "🎉");
+await ada.page.press("#composer input", "Enter");
+await bob.page.waitForSelector(".bubble.jumbo:has-text('🎉')");
+console.log("emoji strip + jumbo render ok");
+
+// 3d. An attachment goes over HTTP and comes back as a bubble on both pages.
+await ada.page.setInputFiles("#file", {
+  name: "note.txt",
+  mimeType: "text/plain",
+  buffer: Buffer.from("attached from a browser"),
+});
+for (const { page, alias } of [ada, bob])
+  await page
+    .waitForSelector("#messages .file.doc:has-text('note.txt')", { timeout: 10_000 })
+    .catch(() => assert.fail(`${alias} never saw the attachment`));
+const href = await ada.page.locator("#messages .file.doc").first().getAttribute("href");
+const fetched = await ada.page.request.get(new URL(href, base).toString());
+assert.equal(await fetched.text(), "attached from a browser", "and it downloads");
+console.log("attachment upload + download ok");
+
+// 3e. A voice note: MediaRecorder against the fake microphone, then the same upload.
+await ada.page.click("#voice");
+assert.equal(await ada.page.locator("#voice").getAttribute("aria-pressed"), "true", "recording");
+await ada.page.waitForTimeout(1200);
+await ada.page.click("#voice");
+for (const { page, alias } of [ada, bob])
+  await page
+    .waitForSelector("#messages .file.voice audio", { timeout: 10_000 })
+    .catch(() => assert.fail(`${alias} never saw the voice note`));
+assert.equal(await ada.page.locator("#voice").getAttribute("aria-pressed"), "false", "stopped");
+console.log("voice note ok");
+
 // 4. Video: two peers, a real offer/answer, and frames arriving from the other end.
 for (const { page } of [ada, bob]) await page.click("#video-join");
 
@@ -111,10 +161,15 @@ for (const { page, alias } of [ada, bob]) {
 }
 console.log("peer-to-peer video ok");
 
-// 5. Muting is local: the button says so and nothing renegotiates.
+// 5. Muting is local: the icon says so and nothing renegotiates.
 await ada.page.click("#video-mic");
 assert.equal(await ada.page.locator("#video-mic").getAttribute("aria-pressed"), "true");
-assert.equal(await ada.page.locator("#video-mic").textContent(), "Unmute");
+assert.equal(await ada.page.locator("#video-mic").textContent(), "🔇");
+assert.equal(
+  await ada.page.locator("#video-mic").getAttribute("aria-label"),
+  "Unmute",
+  "the label says what pressing it would do",
+);
 assert.equal(await bob.page.locator("#tiles video").count(), 2, "the peer keeps its tile");
 
 // 6. Leaving tears down both ends.
@@ -124,6 +179,17 @@ await bob.page
   .waitForFunction(() => document.querySelectorAll("#tiles video").length === 1)
   .catch(() => assert.fail("Bob kept a tile for a peer that left"));
 console.log("leave tears down both ends ok");
+
+// 7. The group panel: buttons that arrived by OOB swap still send, and only Ada —
+//    the first person in — is given any.
+for (const { page } of [ada, bob]) await page.click(".panel > summary");
+assert.equal(await bob.page.locator('#members button:has-text("Remove")').count(), 0, "not an admin");
+await ada.page.click('#members button:has-text("Remove")');
+await bob.page
+  .waitForFunction(() => document.body.textContent.includes("removed you"))
+  .catch(() => assert.fail("Bob was not told he had been removed"));
+await ada.page.waitForSelector("#messages .msg.system:has-text('removed Bob')");
+console.log("group admin: remove ok");
 
 const errors = [...ada.errors, ...bob.errors];
 assert.deepEqual(errors, [], "no page errors");

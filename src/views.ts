@@ -1,15 +1,23 @@
-import { MAX_ALIAS, MAX_MESSAGE } from "./ext";
+import { MAX_ALIAS, MAX_MESSAGE, safeMime } from "./ext";
 import { html, type Html } from "./html";
 import type { Pod } from "./pod";
 
 export type Message = {
   id: number;
+  user_id: string;
   alias: string;
   content: string;
-  /** 'chat' is what a user typed. 'system' is what the pod says about them. */
+  /** 'chat' is what a user typed. 'system' is what the pod says about them.
+   *  'poll' and 'file' put the id, or the filename, in `content`. */
   type: string;
   created_at: number;
+  /** Set on 'file' rows only, from the files table — the bytes stay behind. */
+  mime?: string | null;
+  size?: number | null;
 };
+
+/** Someone in this pod, as the group panel sees them. */
+export type Member = { id: string; alias: string; is_admin: number; online: boolean };
 
 export const layout = (title: string, body: Html) => html`<!doctype html>
 <html lang="en">
@@ -20,7 +28,7 @@ export const layout = (title: string, body: Html) => html`<!doctype html>
     <!-- Inline, so the browser never asks for /favicon.ico and never gets a 404. -->
     <link
       rel="icon"
-      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%23e0a640'/></svg>"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%2300a884'/></svg>"
     />
     <link rel="stylesheet" href="/style.css" />
   </head>
@@ -47,18 +55,69 @@ export const createPage = (ttlChoices: number[]) =>
     </main>`,
   );
 
+/** Initials and a colour, the way every group chat draws a person who has no photo.
+ *  The hue is a hash of the name, so the same name is the same colour for everybody
+ *  without a colour ever being stored. */
+export const avatar = (name: string, extra = "") => {
+  const letters = [...name.trim()];
+  const initials = (letters.filter((c, i) => i === 0 || letters[i - 1] === " ").join("") || "?")
+    .slice(0, 2)
+    .toUpperCase();
+  let hash = 0;
+  for (const c of name) hash = (hash * 31 + c.codePointAt(0)!) >>> 0;
+  return html`<span class="avatar ${extra}" style="--hue: ${hash % 360}" aria-hidden="true">${initials}</span>`;
+};
+
+/** A message that is nothing but emoji is drawn big and bare, no bubble. */
+const EMOJI_ONLY = /^[\p{Extended_Pictographic}\p{Emoji_Component}\s]{1,12}$/u;
+const isEmoji = (text: string) =>
+  EMOJI_ONLY.test(text) && /\p{Extended_Pictographic}/u.test(text);
+
+const size = (bytes: number) =>
+  bytes < 1000 ? `${bytes} B` : `${Math.round(bytes / 100) / 10} KB`;
+
+/** Attachments are served by the pod itself, behind the same cookie as the chat. */
+const attachment = (m: Message, podId: string) => {
+  const href = `/p/${podId}/a/${m.id}`;
+  const { kind } = safeMime(m.mime);
+  if (kind === "image")
+    return html`<a class="file image" href="${href}" target="_blank" rel="noopener">
+      <img src="${href}" alt="${m.content}" loading="lazy" />
+    </a>`;
+  if (kind === "audio")
+    return html`<span class="file voice">
+      <audio controls preload="metadata" src="${href}"></audio>
+      <span class="muted">${m.content} · ${size(m.size ?? 0)}</span>
+    </span>`;
+  if (kind === "video")
+    return html`<span class="file"><video controls preload="metadata" src="${href}"></video></span>`;
+  return html`<a class="file doc" href="${href}" download="${m.content}">
+    <span class="doc-icon" aria-hidden="true">📄</span>
+    <span class="doc-meta">
+      <span class="doc-name">${m.content}</span>
+      <span class="muted">${size(m.size ?? 0)}</span>
+    </span>
+  </a>`;
+};
+
 /** A bubble and the fragment that appends it share this one template — change the
- *  outer element or the id and both the initial render and the swap move together. */
-export const bubble = (m: Message) =>
-  m.type === "system"
-    ? html`<li class="msg system">${m.alias} ${m.content}</li>`
-    : html`<li class="msg">
-        <span class="who">${m.alias}</span>
-        <span class="what">${m.content}</span>
-        <time datetime="${new Date(m.created_at).toISOString()}">
-          ${new Date(m.created_at).toISOString().slice(11, 16)}
-        </time>
-      </li>`;
+ *  outer element or the id and both the initial render and the swap move together.
+ *  `mine` is per recipient: your own lines sit on the right without their avatar. */
+export const bubble = (m: Message, mine: boolean, podId: string) => {
+  if (m.type === "system")
+    return html`<li class="msg system"><span>${m.alias} ${m.content}</span></li>`;
+  const stamp = new Date(m.created_at);
+  return html`<li class="msg ${mine ? "mine" : "theirs"}">
+    ${!mine && avatar(m.alias)}
+    <div class="bubble ${m.type === "chat" && isEmoji(m.content) ? "jumbo" : ""}">
+      ${!mine && html`<span class="who">${m.alias}</span>`}
+      ${m.type === "file"
+        ? attachment(m, podId)
+        : html`<span class="what">${m.content}</span>`}
+      <time datetime="${stamp.toISOString()}">${stamp.toISOString().slice(11, 16)}</time>
+    </div>
+  </li>`;
+};
 
 export type PollView = {
   id: number;
@@ -74,6 +133,7 @@ export type PollView = {
 const pollBody = (p: PollView) => {
   const total = p.counts.reduce((a, b) => a + b, 0);
   return html`<p class="q">${p.question}</p>
+    <p class="muted sub">Select one</p>
     <ol class="options">
       ${p.options.map(
         (label, i) => html`<li style="--pct: ${total ? Math.round((p.counts[i] / total) * 100) : 0}%">
@@ -82,7 +142,8 @@ const pollBody = (p: PollView) => {
             hx-vals='{"poll": ${p.id}, "vote": ${i}}'
             aria-pressed="${p.mine === i ? "true" : "false"}"
           >
-            ${label}
+            <span class="tick" aria-hidden="true"></span>
+            <span class="label">${label}</span>
           </button>
           <span class="bar">${p.counts[i]}</span>
         </li>`,
@@ -106,6 +167,40 @@ export const append = (item: Html) =>
     ${item}
   </ul>`;
 
+/** ponytail: one name at a time — the last typist wins, and rtc.js blanks the line on
+ *  a timer. Counting concurrent typists would need per-socket state and a second timer
+ *  for something nobody reads for more than a second. */
+export const typingNote = (alias?: string) =>
+  html`<p id="typing" class="typing" hx-swap-oob="true" role="status">${alias &&
+  html`<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span> ${alias} is typing…`}</p>`;
+
+/** The group panel, rendered per viewer: only an admin is shown the buttons, and the
+ *  server checks again anyway when one is pressed. */
+export const memberList = (members: Member[], viewer: Member | undefined, locked: boolean) =>
+  html`<div id="members" hx-swap-oob="true" class="members">
+    <ul>
+      ${members.map(
+        (m) => html`<li>
+          ${avatar(m.alias, m.online ? "on" : "off")}
+          <span class="name">${m.alias}${m.id === viewer?.id && html` <span class="muted">(you)</span>`}</span>
+          ${m.is_admin ? html`<span class="tag">admin</span>` : html`<span class="muted">${m.online ? "online" : "away"}</span>`}
+          ${viewer?.is_admin &&
+          m.id !== viewer.id &&
+          html`<span class="row-actions">
+            ${!m.is_admin &&
+            html`<button class="link" ws-send hx-vals='{"promote": "${m.id}"}'>Make admin</button>
+              <button class="link danger-link" ws-send hx-vals='{"kick": "${m.id}"}'>Remove</button>`}
+          </span>`}
+        </li>`,
+      )}
+    </ul>
+    <p class="muted">${locked ? "Locked — only admins can send." : "Everyone can send."}</p>
+    ${viewer?.is_admin &&
+    html`<button class="lock" ws-send hx-vals='{"lock": ${locked ? 0 : 1}}'>
+      ${locked ? "Let everyone send" : "Only admins can send"}
+    </button>`}
+  </div>`;
+
 /** Sent once per socket, on connect: which endpoint of the mesh this tab is. rtc.js
  *  compares it against a peer id to decide which end places the call. */
 export const meFragment = (peer: string) =>
@@ -124,6 +219,13 @@ export const sunsetNotice = (pod: Pod) =>
   html`<main id="pod" hx-swap-oob="true" class="centered">
     <h1>${pod.name}</h1>
     <p class="muted">This pod has ended. Everything in it has been wiped.</p>
+  </main>`;
+
+/** Same shape, one person. Sent just before their socket is closed. */
+export const removedNotice = (pod: Pod) =>
+  html`<main id="pod" hx-swap-oob="true" class="centered">
+    <h1>${pod.name}</h1>
+    <p class="muted">An admin removed you from this pod.</p>
   </main>`;
 
 /** Private, to the offending sender only. Never broadcast. */
@@ -160,25 +262,43 @@ export const joinPage = (pod: Pod, error?: string) =>
     </main>`,
   );
 
-/** History arrives pre-rendered because a slot can be a bubble or a poll card. */
+// ponytail: a fixed strip, not a full emoji keyboard. The OS picker is one shortcut
+// away and ships every emoji; this is the dozen people actually reach for.
+const EMOJI = ["👍", "❤️", "😂", "🎉", "🙏", "😅", "🔥", "👀", "😍", "😭", "🤔", "✅", "🙌", "💯"];
+
+/** History arrives pre-rendered because a slot can be a bubble, a poll or a file. */
 export const lobby = (pod: Pod, you: string, history: Html[]) =>
   layout(
     pod.name,
     html`<main id="pod" class="pod" hx-ext="ws" ws-connect="/p/${pod.id}">
-      <header>
-        <h1>${pod.name}</h1>
-        <p class="muted">
-          You are <strong>${you}</strong> here · Expires
-          <time datetime="${new Date(pod.expires_at).toISOString()}">
-            ${new Date(pod.expires_at).toUTCString()}
-          </time>
-        </p>
+      <header class="topbar">
+        ${avatar(pod.name)}
+        <div class="topbar-text">
+          <h1>${pod.name}</h1>
+          <p class="muted">
+            You are <strong>${you}</strong> · Expires
+            <time datetime="${new Date(pod.expires_at).toISOString()}">
+              ${new Date(pod.expires_at).toUTCString()}
+            </time>
+          </p>
+        </div>
+        <button id="invite" type="button" class="icon" title="Copy the invite link">🔗</button>
       </header>
+      <p id="invite-note" class="muted note" role="status"></p>
+      <details class="panel">
+        <summary class="muted">Group info</summary>
+        <div id="members" class="members"></div>
+        <p class="muted">Anyone with the link can join this pod until it expires.</p>
+      </details>
       <section class="video" aria-label="Video">
         <div class="video-bar">
           <button id="video-join" type="button">Start video</button>
-          <button id="video-mic" type="button" hidden aria-pressed="false">Mute</button>
-          <button id="video-cam" type="button" hidden aria-pressed="false">Camera off</button>
+          <button id="video-mic" type="button" hidden aria-pressed="false" aria-label="Mute">
+            🎤
+          </button>
+          <button id="video-cam" type="button" hidden aria-pressed="false" aria-label="Camera off">
+            📹
+          </button>
           <span id="video-note" class="muted" role="status"></span>
         </div>
         <div id="tiles" class="tiles"></div>
@@ -191,10 +311,20 @@ export const lobby = (pod: Pod, you: string, history: Html[]) =>
       <ul id="messages" class="messages">
         ${history}
       </ul>
+      <p id="typing" class="typing" role="status"></p>
       <p id="pod-error" class="error"></p>
       <!-- No hx-on:: anywhere: htmx compiles those with new Function, which would
            force 'unsafe-eval' into the CSP. rtc.js binds these instead. -->
       <form id="composer" ws-send>
+        <details id="emoji" class="emoji">
+          <summary title="Emoji">🙂</summary>
+          <div class="emoji-grid">
+            ${EMOJI.map(
+              (e) => html`<button type="button" class="emoji-key" data-emoji="${e}">${e}</button>`,
+            )}
+          </div>
+        </details>
+        <button id="attach" type="button" class="icon" title="Attach a file">📎</button>
         <input
           name="message"
           maxlength="${MAX_MESSAGE}"
@@ -204,8 +334,14 @@ export const lobby = (pod: Pod, you: string, history: Html[]) =>
           required
           autofocus
         />
+        <button id="voice" type="button" class="icon" title="Record a voice note" aria-pressed="false">
+          🎙️
+        </button>
         <button type="submit">Send</button>
       </form>
+      <!-- Outside the form on purpose: it is opened by #attach, and a second input
+           inside #composer would ride along with every ws-send. -->
+      <input type="file" id="file" hidden />
       <p class="muted hint">Try <code>/poll "Lunch?" "Ramen" "Tacos"</code></p>
       <script src="/htmx.min.js"></script>
       <script src="/ws.min.js"></script>

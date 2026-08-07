@@ -37,11 +37,18 @@
   });
 
   // The roster arrives as an out-of-band swap, so the element is replaced, not mutated.
+  let typingTimer;
+
   document.body.addEventListener("htmx:oobAfterSwap", (e) => {
     if (e.target.id === "peers") sync();
     // Follow the conversation. Lives here rather than in an hx-on:: attribute, which
     // htmx compiles with new Function and which would cost the CSP 'unsafe-eval'.
     if (e.target.id === "messages") e.target.lastElementChild?.scrollIntoView({ block: "nearest" });
+    // The pod never sends a "stopped typing" frame — the line ages out here instead.
+    if (e.target.id === "typing" && e.target.textContent.trim()) {
+      clearTimeout(typingTimer);
+      typingTimer = setTimeout(() => ($("typing").textContent = ""), 3500);
+    }
   });
 
   document.body.addEventListener("htmx:wsAfterSend", (e) => {
@@ -169,21 +176,117 @@
     note("");
   }
 
-  /** Toggling a track is local: nothing renegotiates, and the peer just sees silence. */
-  const toggle = (button, kind, offLabel, onLabel) => {
+  /** Toggling a track is local: nothing renegotiates, and the peer just sees silence.
+   *  The icon is the state; the label is what pressing it would do, for a screen
+   *  reader and for the tooltip. */
+  const toggle = (button, kind, icons) => {
     button.addEventListener("click", () => {
       if (!local) return;
       const track = local.getTracks().find((t) => t.kind === kind);
       if (!track) return;
       track.enabled = !track.enabled;
-      button.setAttribute("aria-pressed", String(!track.enabled));
-      button.textContent = track.enabled ? offLabel : onLabel;
+      const off = !track.enabled;
+      button.setAttribute("aria-pressed", String(off));
+      button.textContent = off ? icons.off : icons.on;
+      button.setAttribute("aria-label", off ? icons.offLabel : icons.onLabel);
+      button.title = off ? icons.offLabel : icons.onLabel;
     });
   };
 
+  // --- attachments ---------------------------------------------------------
+  // Bytes go over HTTP, not the socket: the pod's channel is text, and a megabyte
+  // through it would be a megabyte of WebSocket messages against the request budget.
+  async function upload(blob, name) {
+    const body = new FormData();
+    body.append("file", blob, name);
+    body.append("name", name);
+    try {
+      const res = await fetch(`${location.pathname}/upload`, { method: "POST", body });
+      // The pod broadcasts the bubble itself; nothing to swap in from here.
+      if (!res.ok) $("pod-error").textContent = await res.text();
+    } catch {
+      $("pod-error").textContent = "That file did not reach the pod.";
+    }
+  }
+
+  /** ponytail: click to start, click again to stop. Press-and-hold is the phone
+   *  gesture and needs pointer capture plus a cancel affordance for one saved click. */
+  let recorder = null;
+  async function voice(button) {
+    if (recorder) return recorder.stop();
+    // The button is the state: pressed the moment it is clicked, so the permission
+    // round trip cannot be clicked through twice into two recorders.
+    if (button.getAttribute("aria-pressed") === "true") return;
+    button.setAttribute("aria-pressed", "true");
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      button.setAttribute("aria-pressed", "false");
+      $("pod-error").textContent = "No microphone available (or permission was refused).";
+      return;
+    }
+    const chunks = [];
+    recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    recorder.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      recorder = null;
+      button.setAttribute("aria-pressed", "false");
+      if (chunks.length) upload(new Blob(chunks, { type: chunks[0].type }), "voice note.webm");
+    };
+    recorder.start();
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
     $("video-join").addEventListener("click", () => (local ? leave() : start()));
-    toggle($("video-mic"), "audio", "Mute", "Unmute");
-    toggle($("video-cam"), "video", "Camera off", "Camera on");
+    toggle($("video-mic"), "audio", { on: "🎤", off: "🔇", onLabel: "Mute", offLabel: "Unmute" });
+    toggle($("video-cam"), "video", {
+      on: "📹",
+      off: "🚫",
+      onLabel: "Camera off",
+      offLabel: "Camera on",
+    });
+
+    const composer = $("composer");
+    const input = composer.querySelector("input[name=message]");
+
+    // One ping every couple of seconds, not one per keystroke: every socket message
+    // is a billed DO request.
+    let pinged = 0;
+    input.addEventListener("input", () => {
+      const now = Date.now();
+      if (!input.value || !socket || now - pinged < 2000) return;
+      pinged = now;
+      socket.send(JSON.stringify({ typing: 1 }));
+    });
+
+    $("emoji").addEventListener("click", (e) => {
+      const key = e.target.closest(".emoji-key");
+      if (!key) return;
+      input.value += key.dataset.emoji;
+      $("emoji").open = false;
+      input.focus();
+    });
+
+    $("attach").addEventListener("click", () => $("file").click());
+    $("file").addEventListener("change", () => {
+      const picked = $("file").files[0];
+      if (picked) upload(picked, picked.name);
+      $("file").value = ""; // so the same file twice still fires a change
+    });
+
+    $("voice").addEventListener("click", (e) => voice(e.currentTarget));
+
+    $("invite").addEventListener("click", async () => {
+      const url = location.origin + location.pathname;
+      try {
+        await navigator.clipboard.writeText(url);
+        $("invite-note").textContent = "Invite link copied — anyone with it can join.";
+      } catch {
+        // No clipboard permission, or an insecure origin. Show it to copy by hand.
+        $("invite-note").textContent = url;
+      }
+    });
   });
 })();

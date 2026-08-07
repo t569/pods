@@ -53,7 +53,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
     return Response.redirect(new URL(`/p/${podId}`, url).toString(), 303);
   }
 
-  const match = url.pathname.match(/^\/p\/([^/]+)(?:\/join)?$/);
+  const match = url.pathname.match(/^\/p\/([^/]+)(?:\/(?:join|upload|a\/\d+))?$/);
   // Reject a malformed ID here rather than spinning up a DO for it.
   if (match && POD_ID.test(match[1])) return env.POD.get(env.POD.idFromName(match[1])).fetch(req);
 

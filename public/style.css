@@ -1,10 +1,14 @@
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#fbfbfa, #14140f);
-  --fg: light-dark(#1a1a17, #eceae2);
-  --muted: light-dark(#6b6b63, #8f8f84);
-  --line: light-dark(#e0dfd8, #2e2e27);
-  --accent: light-dark(#8a5a00, #e0a640);
+  --bg: light-dark(#fbfbfa, #0b141a);
+  --fg: light-dark(#111b21, #e9edef);
+  --muted: light-dark(#667781, #8696a0);
+  --line: light-dark(#e0dfd8, #2a3942);
+  --accent: light-dark(#008069, #00a884);
+  /* The chat pane and its two kinds of bubble. */
+  --chat: light-dark(#efeae2, #0b141a);
+  --theirs: light-dark(#ffffff, #202c33);
+  --mine: light-dark(#d9fdd3, #005c4b);
 }
 
 * {
@@ -69,7 +73,7 @@ button {
   margin-top: 0.75rem;
   background: var(--accent);
   border-color: var(--accent);
-  color: var(--bg);
+  color: light-dark(#fff, #0b141a);
   cursor: pointer;
 }
 
@@ -165,6 +169,120 @@ th {
   background: transparent;
 }
 
+/* --- the pod header ------------------------------------------------------- */
+
+.topbar {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+}
+
+.topbar-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.topbar h1 {
+  font-size: 1.25rem;
+}
+
+.topbar .muted {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+button.icon {
+  margin: 0;
+  padding: 0.35rem 0.5rem;
+  background: transparent;
+  border-color: transparent;
+  color: inherit;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+button.icon:hover {
+  border-color: var(--line);
+}
+
+.note {
+  margin: 0.4rem 0 0;
+  min-height: 1.2em;
+}
+
+/* An initialled circle stands in for the photo a private pod will never have. */
+.avatar {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: hsl(var(--hue) 45% 45%);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.avatar.off {
+  opacity: 0.45;
+}
+
+/* --- group info ----------------------------------------------------------- */
+
+.panel {
+  margin-top: 1rem;
+  font-size: 0.9rem;
+}
+
+.panel summary {
+  cursor: pointer;
+}
+
+.members ul {
+  list-style: none;
+  margin: 0.6rem 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.members li {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.members .name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.members .tag {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  padding: 0 0.4rem;
+}
+
+.members .row-actions {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.members .lock,
+.members button.lock {
+  margin-top: 0.4rem;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.85rem;
+}
+
+/* --- video ---------------------------------------------------------------- */
+
 .video-bar {
   display: flex;
   flex-wrap: wrap;
@@ -186,9 +304,15 @@ th {
   color: var(--accent);
 }
 
+#video-mic,
+#video-cam {
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
 .video-bar button[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: light-dark(#a2231d, #f08a80);
+  background: light-dark(#fdeceb, #33211f);
 }
 
 .tiles {
@@ -238,20 +362,27 @@ th {
   color: var(--muted);
 }
 
+/* --- the thread ----------------------------------------------------------- */
+
 .messages {
   list-style: none;
-  margin: 0;
-  padding: 1rem 0;
+  margin: 1rem 0 0;
+  padding: 0.75rem;
   display: grid;
-  gap: 0.5rem;
+  gap: 0.4rem;
+  background: var(--chat);
+  border-radius: 10px;
 }
 
 .msg {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  gap: 0.5rem;
-  align-items: baseline;
+  display: flex;
+  gap: 0.45rem;
+  align-items: flex-end;
   animation: rise 150ms ease-out;
+}
+
+.msg.mine {
+  flex-direction: row-reverse;
 }
 
 @keyframes rise {
@@ -262,43 +393,178 @@ th {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .msg {
+  .msg,
+  .typing .dots i {
     animation: none;
   }
+}
+
+/* Square off the corner nearest the speaker: the tail, without a tail. */
+.bubble {
+  max-width: 78%;
+  padding: 0.4rem 0.6rem;
+  border-radius: 10px;
+  background: var(--theirs);
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.12);
+  display: grid;
+  gap: 0.1rem;
+}
+
+.msg.theirs .bubble {
+  border-bottom-left-radius: 2px;
+}
+
+.msg.mine .bubble {
+  background: var(--mine);
+  border-bottom-right-radius: 2px;
 }
 
 .who {
   color: var(--accent);
   font-weight: 600;
+  font-size: 0.8rem;
 }
 
 .msg.system {
+  justify-content: center;
+}
+
+.msg.system span {
+  background: light-dark(#ffffff, #182229);
+  color: var(--muted);
+  font-size: 0.78rem;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+}
+
+.what {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* Emoji on their own get to be seen. */
+.bubble.jumbo {
+  background: none;
+  box-shadow: none;
+  padding: 0;
+}
+
+.bubble.jumbo .what {
+  font-size: 2.4rem;
+  line-height: 1.15;
+}
+
+.msg time {
+  color: var(--muted);
+  font-size: 0.65rem;
+  font-variant-numeric: tabular-nums;
+  justify-self: end;
+  line-height: 1;
+}
+
+/* --- attachments ---------------------------------------------------------- */
+
+.file {
   display: block;
+  color: inherit;
+}
+
+.file img,
+.file video {
+  display: block;
+  max-width: 100%;
+  max-height: 16rem;
+  border-radius: 6px;
+}
+
+.file.voice {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 13rem;
+}
+
+.file audio {
+  width: 100%;
+  height: 2.2rem;
+}
+
+.file.doc {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  text-decoration: none;
+  padding: 0.3rem 0;
+}
+
+.doc-icon {
+  font-size: 1.5rem;
+}
+
+.doc-meta {
+  display: grid;
+}
+
+.doc-name {
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+}
+
+/* --- typing --------------------------------------------------------------- */
+
+.typing {
+  margin: 0.35rem 0 0;
+  min-height: 1.3em;
   color: var(--muted);
   font-size: 0.8rem;
   font-style: italic;
 }
 
-.what {
-  overflow-wrap: anywhere;
+.typing .dots {
+  display: inline-flex;
+  gap: 0.15rem;
+  vertical-align: middle;
 }
 
-.msg time {
-  color: var(--muted);
-  font-size: 0.75rem;
-  font-variant-numeric: tabular-nums;
+.typing .dots i {
+  width: 0.3rem;
+  height: 0.3rem;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: blink 1.2s infinite;
 }
+
+.typing .dots i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.typing .dots i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.2;
+  }
+}
+
+/* --- polls ---------------------------------------------------------------- */
 
 .poll {
   display: block;
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  background: var(--theirs);
+  border-radius: 10px;
   padding: 0.75rem 0.9rem;
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.12);
 }
 
 .poll .q {
-  margin: 0 0 0.6rem;
+  margin: 0;
   font-weight: 600;
+}
+
+.poll .sub {
+  margin: 0 0 0.6rem;
+  font-size: 0.75rem;
 }
 
 .poll .options {
@@ -306,7 +572,7 @@ th {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 0.35rem;
+  gap: 0.45rem;
 }
 
 .poll .options li {
@@ -318,24 +584,44 @@ th {
 
 .poll button {
   margin: 0;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
   text-align: left;
+  padding: 0.45rem 0.6rem;
   background: linear-gradient(
     to right,
-    color-mix(in srgb, var(--accent) 30%, transparent) var(--pct, 0%),
+    color-mix(in srgb, var(--accent) 22%, transparent) var(--pct, 0%),
     transparent var(--pct, 0%)
   );
   border-color: var(--line);
   color: inherit;
 }
 
-.poll button[aria-pressed="true"] {
-  border-color: var(--accent);
-  font-weight: 600;
+/* The empty circle that fills in when it is your pick. */
+.poll .tick {
+  flex: none;
+  width: 1.05rem;
+  height: 1.05rem;
+  border: 1.5px solid var(--muted);
+  border-radius: 50%;
 }
 
-.poll button[aria-pressed="true"]::after {
-  content: " ✓";
-  color: var(--accent);
+.poll button[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+
+.poll button[aria-pressed="true"] .tick {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: light-dark(#fff, #0b141a);
+  display: grid;
+  place-items: center;
+  font-size: 0.7rem;
+}
+
+.poll button[aria-pressed="true"] .tick::after {
+  content: "✓";
 }
 
 .poll .bar {
@@ -347,6 +633,8 @@ th {
 .poll .muted {
   margin: 0.6rem 0 0;
 }
+
+/* --- composer ------------------------------------------------------------- */
 
 .hint {
   margin: 0.4rem 0 0;
@@ -367,10 +655,56 @@ th {
 }
 
 #composer {
-  grid-template-columns: 1fr auto;
-  margin-top: 0.75rem;
+  display: grid;
+  grid-template-columns: auto auto 1fr auto auto;
+  gap: 0.3rem;
+  align-items: center;
+  margin-top: 0.5rem;
 }
 
 #composer button {
   margin-top: 0;
+}
+
+#voice[aria-pressed="true"] {
+  background: light-dark(#fdeceb, #33211f);
+  border-color: light-dark(#a2231d, #f08a80);
+}
+
+.emoji {
+  position: relative;
+}
+
+.emoji summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 0.35rem 0.4rem;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.emoji summary::-webkit-details-marker {
+  display: none;
+}
+
+.emoji-grid {
+  position: absolute;
+  bottom: 2.4rem;
+  left: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(7, 2rem);
+  background: var(--theirs);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.35rem;
+}
+
+.emoji-key {
+  margin: 0;
+  padding: 0.2rem;
+  background: none;
+  border: 0;
+  font-size: 1.2rem;
+  cursor: pointer;
 }

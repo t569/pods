@@ -34,11 +34,11 @@ map, no cross-pod tables.
 ## Layout
 
 ```
-src/index.ts       Worker router: create pod, join pod, WS upgrade → DO
-src/pod.ts         PodDO — WS handlers, alarm, sunset pipeline
+src/index.ts       Worker router: create pod, join pod, WS upgrade, attachments → DO
+src/pod.ts         PodDO — WS handlers, attachments, moderation, alarm, sunset pipeline
 src/html.ts        html`` tagged template, auto-escaping
 src/views.ts       HTML fragments (message bubble, lobby, poll)
-src/ext.ts         wire parser: chat, /poll, votes, signalling
+src/ext.ts         wire parser: chat, /poll, votes, signalling, typing, moderation
 src/admin.ts       admin over R2 exports — routes and its own views
 schema.sql         DO SQLite schema
 public/            htmx.min.js, ws.min.js, rtc.js, style.css
@@ -93,7 +93,15 @@ the pod is gone.
 5. **A frozen pod accepts no writes.** Check state inside the handler after every
    `await`, not once at entry — see "await gaps" below.
 6. **The server never sees media.** WebRTC is P2P; the DO relays SDP/ICE only.
-7. **Admin reaches exports, never live pods.** `/admin` is a view onto R2 and nothing
+7. **Pod admin is not `/admin`.** The first person to join runs their pod — remove
+   someone, promote someone, lock it to admins only. That is group moderation, pod-local,
+   and it never leaves the DO. `/admin` is the separate R2 surface below and gains nothing
+   from it.
+8. **Attachments live and die inside the pod.** Bytes go in the DO's own SQLite, so
+   `deleteAll()` takes them; the export names the file and never carries it. A claimed
+   content type is only believed off the allowlist in `src/ext.ts` — everything else is
+   served as an octet-stream download, never rendered.
+9. **Admin reaches exports, never live pods.** `/admin` is a view onto R2 and nothing
    else. There is no cross-pod registry and no global user — `idFromName` means pods
    cannot be enumerated, and identity is a per-pod cookie over a per-pod random id.
    Soft delete exists for exports only, because an export is already a kept record; a
@@ -129,6 +137,11 @@ DO request budget, not just HTTP requests — a chatty pod burns quota faster th
 page views suggest. Hibernation is what keeps duration (GB-s) survivable. Verify
 current limits against Cloudflare's pricing page before assuming headroom; treat
 100k req/day as the working ceiling.
+
+**Schema changes do not reach a live pod.** The constructor runs `CREATE TABLE IF NOT
+EXISTS` on every wake, so a pod created before a column existed keeps the old table and
+fails on the first query that names it. Pods are ephemeral, so the fix is to wait out the
+longest TTL rather than to own a migration runner.
 
 **Command parser.** `/poll "Q" "A" "B"` — handle unbalanced quotes, unknown
 commands, zero options, absurd option counts. An unparseable command is a private
