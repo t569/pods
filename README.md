@@ -26,6 +26,7 @@ be broken, see [CLAUDE.md](CLAUDE.md) — this file is about working on the code
 - [Local maintenance](#local-maintenance)
 - [Working on it](#working-on-it)
 - [Adding things](#adding-things)
+- [Shipping changes](#shipping-changes)
 - [Troubleshooting](#troubleshooting)
 
 ---
@@ -401,6 +402,99 @@ When there are two, *then* extract the shared shape.
 Give it a stable `id`, an explicit `hx-swap-oob`, and render it from `src/views.ts`.
 If it is personal to the recipient (like a vote), send it per socket rather than
 broadcasting one shared string — `castVote` shows the pattern.
+
+---
+
+## Shipping changes
+
+[DEPLOYMENT.md](DEPLOYMENT.md) is the operator's manual — the one-time setup, the
+verification walk, rollback, cost, security posture. This section is the developer's
+half: the loop you actually run, and what the thing on the other end of it is.
+
+### Two remotes, and they are not wired together
+
+| Remote | Command | What it moves |
+|---|---|---|
+| GitHub | `git push` | the source. Ships nothing to users |
+| Cloudflare | `npm run deploy` | the running system. Reads no git state whatsoever |
+
+Worth stating plainly, because it fails quietly in both directions. `wrangler deploy`
+uploads your **working tree** — uncommitted edits go live, and a deploy from a dirty
+branch produces a running version that no commit describes. Meanwhile `git push`
+changes nothing for anyone using a pod. Commit first, deploy second, and every live
+version has a commit that explains it.
+
+### The loop
+
+```bash
+git switch -c some-change              # never work on main
+                                       # ...write the cases list, then the code...
+npx vitest                             # the workerd suite: alarms, storage, R2 are real
+npm run test:wire                      # if you touched the socket protocol
+npm run test:video                     # if you touched rtc.js, a swap target, or ws-send
+npx wrangler deploy --dry-run          # both bindings listed?
+git switch main && git merge some-change
+git push
+npm run deploy
+```
+
+Then walk [Verifying a deploy](DEPLOYMENT.md#verifying-a-deploy) — it ends in a real
+sunset, which is the only way to prove the pipeline that matters still works. Watch it
+land with `npx wrangler tail`.
+
+Two things the local suite cannot tell you, both from [the traps](#the-traps-that-actually-bite):
+hibernation timing and alarm timing. `wrangler dev` is Miniflare and approximates both.
+Anything lifecycle-shaped gets checked against
+[`wrangler dev --remote`](DEPLOYMENT.md#verify-alarm-timing-against-remote) before it ships.
+
+### How the remote system works
+
+One Worker script, deployed to every Cloudflare location at once. A request lands at
+whichever is nearest and runs `fetch` in `src/index.ts` there.
+
+The pod is the part that is not global. `idFromName(podId)` maps a pod ID to exactly
+one Durable Object instance, and that instance lives in **one** location — chosen near
+whoever created it, then fixed. Every socket in that pod, its SQLite database, and its
+alarm all live inside that single object, which is why the code needs no connection
+map and no locks. Distance from that location is the latency a distant participant
+feels; there is no replica to route them to, and there should not be, because a
+replica would be a second copy of a conversation promised to exist once.
+
+| In production | Versus `wrangler dev` |
+|---|---|
+| A quiet pod hibernates — class fields are erased, the object is reconstructed on wake | Rarely hibernates, so in-memory state survives and hides the bug |
+| The alarm fires from Cloudflare's scheduler, and retries on failure | Approximate timing, retries not exercised |
+| Exports go to the real `pods-exports` R2 bucket | A local bucket under `.wrangler/` |
+| `ADMIN_TOKEN` is a Worker secret, set once and surviving every deploy | Read from `.dev.vars` |
+
+Each deploy creates a new immutable version, so
+[rollback](DEPLOYMENT.md#rolling-back) is a version ID rather than a rebuild. Two
+caveats live there and both are permanent: migrations do not roll back, and a pod
+created under the old code still holds its rows.
+
+### What a deploy does to a pod that is already running
+
+Nothing, and this is the useful property. Pods last at most two hours, so almost every
+compatibility question answers itself by waiting. In particular a schema change never
+reaches a live pod — the constructor runs `CREATE TABLE IF NOT EXISTS` on wake, which
+will not alter a table that already exists, so a pod created before a column existed
+fails on the first query naming it. That is why this repo owns no migration runner:
+deploy the change, let the longest TTL expire, and the problem is gone on its own.
+
+### Routine maintenance
+
+None of this is urgent, which is exactly why it needs writing down.
+
+| When | Do | Where |
+|---|---|---|
+| Cloudflare ships a new compat date | Bump it in `wrangler.jsonc`, deploy, re-verify a sunset | [Compat date](DEPLOYMENT.md#the-compatibility-date-is-load-bearing) — `>= 2026-02-24` or `deleteAll()` stops cancelling the alarm |
+| htmx releases | Re-vendor both files, run `npm run test:video` | [Updating vendored htmx](#updating-vendored-htmx) |
+| Someone leaves the project | Rotate the admin token | [Rotating the admin token](DEPLOYMENT.md#rotating-the-admin-token) |
+| Exports accumulate | Decide retention, set an R2 lifecycle rule | [Retention](DEPLOYMENT.md#retention-exports-outlive-pods) — exports never expire on their own |
+| Periodically | `npx wrangler tail` under real use; check the DO request budget | [Cost and scale](DEPLOYMENT.md#cost-and-scale) — WebSocket messages count against it, not just page views |
+
+The one that bites is the compat date, because nothing fails loudly when it drifts —
+the alarm simply survives the nuke and refires against an empty pod.
 
 ---
 
