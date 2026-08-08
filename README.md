@@ -223,7 +223,7 @@ All in `src/ext.ts` unless noted.
 | `MAX_PEERS` | 6 | mesh WebRTC degrades past a handful; the server stamps `data-full` and the UI says so |
 | `MAX_SIGNAL` | 16 KB | an SDP offer is a few KB; more is not a browser talking |
 | `HISTORY` | 200 (`src/pod.ts`) | lines rendered on join |
-| TTL choices | 15 / 30 / 60 / 120 min (`src/index.ts`) | |
+| TTL choices | 15 / 30 / 60 / 90 / 120 min (`src/index.ts`) | |
 
 ---
 

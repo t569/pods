@@ -6,7 +6,7 @@ import { createPage } from "./views";
 
 export { PodDO } from "./pod";
 
-const TTL_MINUTES = [15, 30, 60, 120];
+const TTL_MINUTES = [15, 30, 60, 90, 120];
 const POD_ID = /^[A-Za-z0-9_-]{22}$/;
 
 /** Defence in depth — every page already escapes through html``, this is the belt.
