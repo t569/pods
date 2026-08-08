@@ -426,6 +426,11 @@ version has a commit that explains it.
 
 ### The loop
 
+This is the routine loop, and it assumes the account is already set up. The *first*
+deploy has prerequisites `wrangler deploy` will not do for you — an R2 subscription
+before anything else, and a login that happens after it — in
+[Before the first deploy](DEPLOYMENT.md#before-the-first-deploy).
+
 ```bash
 git switch -c some-change              # never work on main
                                        # ...write the cases list, then the code...
@@ -508,5 +513,6 @@ the alarm simply survives the nuke and refires against an empty pod.
 | Video button says no devices | `getUserMedia` needs https or localhost; on plain http the browser hides it entirely |
 | Video connects locally, not between networks | STUN only, no TURN — symmetric NATs will not traverse. See DEPLOYMENT.md |
 | `/admin` 404s | `ADMIN_TOKEN` is unset. That is the intended failure mode |
+| `r2 bucket create` says to enable R2, but R2 *is* enabled | the OAuth token predates the R2 subscription and carries no `r2` scope. `npx wrangler whoami` to confirm, then `wrangler logout && wrangler login`. See [DEPLOYMENT.md](DEPLOYMENT.md#2-authenticate) |
 | Console shows a CSP error | something needs `unsafe-inline`/`unsafe-eval` — usually a reintroduced `hx-on::` |
 | Test flakes on a fixed sleep | Miniflare is uneven under load; poll for the condition like `waitFor` in `test/wire.mjs` |

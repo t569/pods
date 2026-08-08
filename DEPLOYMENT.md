@@ -36,20 +36,70 @@ For working on the code, see [README.md](README.md). For the design rules, see
 | Static assets | — | `public/` — htmx, the ws extension, `rtc.js`, the stylesheet |
 | Secret | `ADMIN_TOKEN` | optional; unset means no admin surface exists |
 
-Total upload is about 36 KB, 11 KB gzipped.
+Total upload is about 50 KB, 16 KB gzipped. `npx wrangler deploy --dry-run` prints the
+current figure along with the bindings.
 
 ---
 
 ## Before the first deploy
 
-### 1. Authenticate
+Do these in order. Steps 1 and 2 interact in a way that produces a genuinely
+misleading error if you get them backwards — see the warning under step 2.
+
+### 1. Subscribe to R2
+
+R2 is not on by default, and it is not a toggle. It is a subscription with a
+checkout flow, so **the dashboard will ask for a billing address** before it will
+let you create a bucket. Cloudflare's own wording is "complete the checkout flow to
+add an R2 subscription to your account".
+
+Dashboard → **Storage & databases → R2 → Overview** → complete checkout.
+
+It bills nothing until you pass the free tier, and this app is not built to get
+near it — one small JSON per sunset pod, and attachment bytes never leave the DO
+(invariant 8):
+
+| Free monthly | What this app spends |
+|---|---|
+| 10 GB storage | one transcript per sunset pod, no media |
+| 1M Class A (writes) | exactly one per sunset |
+| 10M Class B (reads) | only when someone opens `/admin` |
+| Egress | free, always |
+
+If you would rather not put a card on file at all, the honest alternative is to
+drop exports entirely — no R2 binding, no `/admin`, and the pod simply ends at TTL.
+That makes "wipes every trace" literal. It is a product decision, not a workaround.
+
+### 2. Authenticate
 
 ```bash
 npx wrangler login
-npx wrangler whoami          # confirm the right account
+npx wrangler whoami          # confirm the right account, and read the scope list
 ```
 
-### 2. Create the R2 bucket
+> **Do this *after* step 1, or redo it.** An OAuth token is scoped at the moment it
+> is issued. Log in before subscribing to R2 and the token simply will not carry the
+> `r2` scope, and no amount of enabling R2 afterwards will widen it. Every bucket
+> command then fails with:
+>
+> ```
+> Please enable R2 through the Cloudflare Dashboard. [code: 10042]
+> ```
+>
+> which is the most misleading error in this whole document, because by then you
+> *have* enabled R2 and the dashboard agrees. The account is fine; the token is
+> stale. Confirm with `npx wrangler whoami` — if `r2` is missing from the scope list
+> while `workers_kv`, `d1` and `queues` are present, that is the tell. The fix is to
+> reissue it:
+>
+> ```bash
+> npx wrangler logout && npx wrangler login
+> ```
+>
+> Logging out first matters; it forces a fresh consent screen instead of reusing the
+> cached grant.
+
+### 3. Create the R2 bucket
 
 **`wrangler deploy` will not create this for you** — it will deploy a Worker whose
 export step fails at the worst possible moment, when a pod is trying to sunset.
@@ -59,22 +109,6 @@ npx wrangler r2 bucket create pods-exports
 ```
 
 The name must match `r2_buckets[0].bucket_name` in `wrangler.jsonc`.
-
-### 3. Set the admin token (optional)
-
-```bash
-npx wrangler secret put ADMIN_TOKEN
-```
-
-Use a long random value — it is the only thing standing between the internet and every
-exported transcript:
-
-```bash
-node -e "console.log(crypto.randomUUID() + crypto.randomUUID())"
-```
-
-Leave it unset if you do not want an admin surface. `/admin` then returns 404 and gives
-no indication it exists. That is a supported configuration, not a broken one.
 
 ### 4. Check the plan
 
@@ -110,6 +144,32 @@ npm run deploy
 
 The first deploy applies migration tag `v1`, which creates the `PodDO` SQLite class.
 Migrations are cumulative and must never be edited once shipped — add a new tag instead.
+
+### Then set the admin token (optional)
+
+Secrets attach to a Worker, so this comes *after* the first deploy — run it against a
+name that does not exist yet and wrangler has to offer to create a placeholder Worker
+first, which is an interactive prompt in the middle of a scripted sequence.
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+npx wrangler secret put ADMIN_TOKEN
+```
+
+256 bits, base64url — the same shape as a pod ID, and for the same reason. It is the
+only thing standing between the internet and every exported transcript. **Store it in a
+password manager as you generate it**: once it is a secret Cloudflare will not read it
+back to you, only overwrite it.
+
+Between the deploy and this command `/admin` returns 404. That is invariant 9 failing
+closed, not a gap to hurry through.
+
+Do not reuse the value from `.dev.vars`. They are separate on purpose, so a leaked
+development token means nothing in production.
+
+Leave it unset if you do not want an admin surface at all. `/admin` then returns 404
+permanently and gives no indication it exists. That is a supported configuration, not a
+broken one.
 
 ---
 
@@ -339,14 +399,18 @@ learns participants' IP addresses — inherent to WebRTC.
 
 ## Deployment checklist
 
+The order matters in two places, both marked. Everything else is safe to shuffle.
+
 ```
+[ ] Subscribe to R2 in the dashboard        FIRST — checkout, needs a billing address
 [ ] npx wrangler login && npx wrangler whoami
+[ ]   └─ scope list includes r2? if not: wrangler logout && wrangler login
 [ ] npx wrangler r2 bucket create pods-exports
-[ ] npx wrangler secret put ADMIN_TOKEN        (or decide to have no admin)
 [ ] Decide export retention; set an R2 lifecycle rule if they should expire
 [ ] npm test
 [ ] npx wrangler deploy --dry-run              (both bindings listed?)
 [ ] npm run deploy
+[ ] npx wrangler secret put ADMIN_TOKEN     AFTER deploy (or decide to have no admin)
 [ ] Walk the seven verification steps above, including a real sunset
 [ ] npx wrangler tail for a few minutes under real use
 ```
