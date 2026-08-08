@@ -64,7 +64,7 @@ const ada = await enrol("  Ada   Lovelace  ");
 const bob = await enrol("Bob");
 
 const lobby = await (await fetch(`${base}/p/${podId}`, { headers: { cookie: ada } })).text();
-assert.match(lobby, /You are <strong>Ada Lovelace<\/strong>/, "whitespace collapsed, alias shown");
+assert.match(lobby, /<strong>Ada Lovelace<\/strong>/, "whitespace collapsed, alias shown");
 assert.match(lobby, /ws-connect/, "lobby wires the socket");
 
 // 3. Sockets carry the cookie, exactly as a browser would.

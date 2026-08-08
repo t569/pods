@@ -53,9 +53,11 @@ test("the first person in runs the pod, and only they are offered the buttons", 
 
   expect(ada.last('id="members"')).toContain('"kick"');
   expect(ada.last('id="members"')).toContain("admin");
-  // Bob is in the same list and is offered nothing.
+  // Bob is in the same list and is offered nothing — and `is_admin` is a number, so
+  // a plain `&&` on it would render a stray 0 into the panel instead of nothing.
   expect(bob.last('id="members"')).toContain("Ada");
   expect(bob.last('id="members"')).not.toContain('"kick"');
+  expect(bob.last('id="members"')).not.toMatch(/>\s*0\s*</);
 
   // And the panel is only a drawing: the server checks again when a button is pressed.
   await bob.send({ kick: "anyone" });

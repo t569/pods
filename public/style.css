@@ -1,31 +1,84 @@
+/* Lifeline — the pod is a room with a fuse, so the interface is a clock.
+ *
+ * One registered property, `--life`, runs 1 → 0 across the pod's exact lifetime. It
+ * drains the rail under the header and warms every accent from violet toward ember as
+ * the end approaches. The server stamps `--span` and a negative `--burn` on .pod, so
+ * the page resumes at the right point with no script and nothing to poll. */
+@property --life {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#fbfbfa, #0b141a);
-  --fg: light-dark(#111b21, #e9edef);
-  --muted: light-dark(#667781, #8696a0);
-  --line: light-dark(#e0dfd8, #2a3942);
-  --accent: light-dark(#008069, #00a884);
-  /* The chat pane and its two kinds of bubble. */
-  --chat: light-dark(#efeae2, #0b141a);
-  --theirs: light-dark(#ffffff, #202c33);
-  --mine: light-dark(#d9fdd3, #005c4b);
+
+  --ink: light-dark(#f6f6fa, #0b0b13);
+  --surface: light-dark(#ffffff, #15151f);
+  --fg: light-dark(#14141e, #ececf6);
+  --muted: light-dark(#6a6a82, #8a8aa6);
+  --live: light-dark(#5b38e0, #7c5cff);
+  --pulse: light-dark(#00a892, #24e5d0);
+  --ember: light-dark(#d9421d, #ff6b4a);
+
+  --edge: color-mix(in oklab, var(--fg) 14%, transparent);
+  /* On a near-white page glass means white over the wash, not grey. */
+  --glass: light-dark(rgb(255 255 255 / 0.66), rgb(255 255 255 / 0.045));
+  /* How hard a person's hue is allowed to push against the page behind it. */
+  --tint: light-dark(15%, 9%);
+  /* Pages with no clock sit at full life. .pod redeclares this against the animation. */
+  --heat: var(--live);
+
+  --mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Menlo, Consolas, monospace;
+  --radius: 14px;
+  /* light-dark() returns a colour, so a per-scheme lightness needs the media query. */
+  --name-l: 38%;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --name-l: 72%;
+  }
 }
 
 * {
   box-sizing: border-box;
 }
 
+/* A class with a `display` beats the UA rule for [hidden] on specificity alone, and
+   #peers is both. Hidden means hidden. */
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--ink);
   color: var(--fg);
-  font: 16px/1.5 ui-sans-serif, system-ui, sans-serif;
+  font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+  letter-spacing: -0.011em;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* One ambient layer, warming with the pod. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: -20vh 0 auto;
+  height: 60vh;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(
+    60% 100% at 50% 0,
+    color-mix(in oklab, var(--heat) 18%, transparent),
+    transparent 70%
+  );
 }
 
 main {
-  max-width: 40rem;
+  max-width: 42rem;
   margin: 0 auto;
-  padding: 2rem 1.25rem;
+  padding: 2rem 1.25rem 1rem;
 }
 
 .centered {
@@ -36,25 +89,51 @@ main {
 }
 
 h1 {
-  margin: 0 0 0.25rem;
-  font-size: 1.75rem;
+  margin: 0;
+  font-size: clamp(1.6rem, 1.2rem + 2vw, 2.4rem);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
 }
 
-.muted {
-  color: var(--muted);
-  font-size: 0.9rem;
+.eyebrow {
+  margin: 0 0 0.75rem;
+  font: 600 0.7rem/1 var(--mono);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--heat);
 }
+
+.muted,
+.fine {
+  color: var(--muted);
+}
+
+.fine {
+  font-size: 0.8rem;
+}
+
+/* Anything measured is set in mono: times, sizes, tallies. */
+time,
+.count,
+.size {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+/* --- controls -------------------------------------------------------------- */
 
 form {
   display: grid;
   gap: 0.4rem;
-  margin-top: 1.5rem;
+  margin-top: 1.75rem;
 }
 
 label {
-  font-size: 0.8rem;
+  font: 600 0.7rem/1 var(--mono);
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
   color: var(--muted);
 }
 
@@ -62,35 +141,699 @@ input,
 select,
 button {
   font: inherit;
-  padding: 0.6rem 0.7rem;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: transparent;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--glass);
   color: inherit;
 }
 
+input::placeholder {
+  color: color-mix(in oklab, var(--muted) 75%, transparent);
+}
+
+input:focus-visible,
+select:focus-visible,
+button:focus-visible,
+summary:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--heat);
+  outline-offset: 2px;
+}
+
 button {
-  margin-top: 0.75rem;
-  background: var(--accent);
-  border-color: var(--accent);
-  color: light-dark(#fff, #0b141a);
   cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease, transform 120ms ease;
 }
 
-header {
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 1rem;
+button:hover {
+  border-color: color-mix(in oklab, var(--heat) 55%, var(--edge));
 }
 
-/* --- admin ---------------------------------------------------------------- */
+button:active {
+  transform: translateY(1px);
+}
+
+/* The gradient is spent here and on the rail. Nowhere else. */
+button[type="submit"] {
+  margin-top: 0.9rem;
+  border: 0;
+  font-weight: 600;
+  color: #fff;
+  background: linear-gradient(105deg, var(--live), color-mix(in oklab, var(--pulse), var(--heat) 35%));
+}
+
+button.pill {
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  font: 600 0.68rem/1.6 var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+button.icon {
+  padding: 0.4rem 0.5rem;
+  border-color: transparent;
+  background: none;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+a {
+  color: var(--heat);
+}
+
+/* --- the pod header -------------------------------------------------------- */
+
+.pod {
+  /* Stepped rather than continuous: 120 repaints across a whole pod, not 60 a second. */
+  animation: burn var(--span, 3600s) steps(120, end) var(--burn, 0s) forwards;
+  --heat: color-mix(in oklab, var(--ember), var(--live) calc(var(--life) * 100%));
+}
+
+@keyframes burn {
+  to {
+    --life: 0;
+  }
+}
+
+.topbar {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.topbar-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.topbar h1 {
+  font-size: 1.3rem;
+  overflow-wrap: anywhere;
+}
+
+.line {
+  margin: 0.15rem 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.line strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.sep {
+  opacity: 0.45;
+  padding: 0 0.35rem;
+}
+
+/* The signature: what is left of this pod, draining in real time. `.fuse` is the same
+   rail on the front door, looping, showing what the product does before you buy it. */
+.lifeline,
+.fuse {
+  height: 3px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--fg) 13%, transparent);
+  overflow: hidden;
+}
+
+.lifeline {
+  margin-top: 0.9rem;
+}
+
+.fuse {
+  margin: 1.5rem 0 0;
+  animation: burn 9s linear infinite;
+  --heat: color-mix(in oklab, var(--ember), var(--live) calc(var(--life) * 100%));
+}
+
+.lifeline i,
+.fuse i {
+  display: block;
+  height: 100%;
+  width: calc(var(--life) * 100%);
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--pulse), var(--heat));
+  box-shadow: 0 0 14px color-mix(in oklab, var(--heat) 65%, transparent);
+}
+
+.note {
+  margin: 0.55rem 0 0;
+  min-height: 1.2em;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+/* An initialled disc stands in for the photo a private pod will never have. */
+.avatar {
+  flex: none;
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: 34%;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(140deg, hsl(var(--hue) 72% 58%), hsl(var(--hue) 68% 44%));
+  color: #fff;
+  font: 700 0.7rem/1 system-ui, sans-serif;
+  letter-spacing: 0.02em;
+}
+
+.avatar.off {
+  filter: grayscale(0.7);
+  opacity: 0.5;
+}
+
+/* --- panels ---------------------------------------------------------------- */
+
+.panel {
+  margin-top: 1rem;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--glass);
+  padding: 0.6rem 0.9rem;
+}
+
+/* A row, not a panel — it is one button until somebody starts a call. */
+.video {
+  margin-top: 0.9rem;
+}
+
+.panel > summary {
+  cursor: pointer;
+  font: 600 0.7rem/1.6 var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.panel[open] > summary {
+  color: var(--fg);
+}
+
+.members ul {
+  list-style: none;
+  margin: 0.7rem 0;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.members li {
+  display: flex;
+  gap: 0.55rem;
+  align-items: center;
+}
+
+.members .name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.92rem;
+}
+
+.members .tag {
+  font: 600 0.62rem/1.7 var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--heat);
+  border: 1px solid color-mix(in oklab, var(--heat) 45%, transparent);
+  border-radius: 999px;
+  padding: 0 0.45rem;
+}
+
+.members .row-actions {
+  display: flex;
+  gap: 0.65rem;
+  font-size: 0.8rem;
+}
+
+.members button.lock {
+  margin-top: 0.3rem;
+  padding: 0.4rem 0.7rem;
+  font-size: 0.85rem;
+}
+
+/* --- video ----------------------------------------------------------------- */
+
+.video-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.video-bar button {
+  margin: 0;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+}
+
+#video-join {
+  border-color: color-mix(in oklab, var(--heat) 50%, transparent);
+  color: var(--heat);
+}
+
+#video-mic,
+#video-cam {
+  font-size: 1rem;
+  line-height: 1.4;
+}
+
+.video-bar button[aria-pressed="true"] {
+  border-color: color-mix(in oklab, var(--ember) 60%, transparent);
+  background: color-mix(in oklab, var(--ember) 14%, transparent);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.5rem;
+  margin-top: 0.7rem;
+}
+
+.tiles:empty {
+  display: none;
+}
+
+.tiles video {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: color-mix(in oklab, var(--fg) 10%, transparent);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+
+/* --- the thread ------------------------------------------------------------ */
+
+.messages {
+  list-style: none;
+  margin: 1.25rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.msg {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-end;
+  animation: rise 180ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+.msg.mine {
+  flex-direction: row-reverse;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.4rem);
+  }
+}
+
+/* Everyone speaks in their own colour — the same hue their disc is drawn from,
+   computed from the name and stored nowhere. */
+.bubble {
+  max-width: 76%;
+  padding: 0.45rem 0.7rem;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in oklab, hsl(var(--hue) 70% 55%) 32%, transparent);
+  background: color-mix(in oklab, hsl(var(--hue) 70% 55%) var(--tint), var(--surface));
+  display: grid;
+  gap: 0.1rem;
+}
+
+.msg.theirs .bubble {
+  border-bottom-left-radius: 4px;
+}
+
+/* Your own side warms as the pod burns down. */
+.msg.mine .bubble {
+  border-bottom-right-radius: 4px;
+  border-color: color-mix(in oklab, var(--heat) 45%, transparent);
+  background: color-mix(in oklab, var(--heat) var(--tint), var(--surface));
+}
+
+.who {
+  color: hsl(var(--hue) 72% var(--name-l));
+  font-weight: 650;
+  font-size: 0.78rem;
+  letter-spacing: -0.005em;
+}
+
+.msg.system {
+  justify-content: center;
+  margin: -0.1rem 0;
+}
+
+.msg.system span {
+  color: var(--muted);
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+  padding: 0.15rem 0.7rem;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+}
+
+.what {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* Emoji sent alone get to be seen — no bubble at all. Specific enough to beat
+   `.msg.mine .bubble`, which would otherwise put the border back. */
+.msg .bubble.jumbo {
+  background: none;
+  border-color: transparent;
+  padding: 0.1rem 0.2rem;
+  gap: 0.2rem;
+}
+
+.bubble.jumbo .what {
+  font-size: 2.6rem;
+  /* Emoji glyphs overshoot their em box; a tight line here lands them on the stamp. */
+  line-height: 1.35;
+}
+
+.msg time {
+  color: var(--muted);
+  font-size: 0.62rem;
+  justify-self: end;
+  line-height: 1;
+  opacity: 0.85;
+}
+
+/* --- attachments ----------------------------------------------------------- */
+
+.file {
+  display: block;
+  color: inherit;
+}
+
+.file img,
+.file video {
+  display: block;
+  max-width: 100%;
+  max-height: 16rem;
+  border-radius: 10px;
+}
+
+.file.voice {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 13rem;
+}
+
+.file audio {
+  width: 100%;
+  height: 2.2rem;
+}
+
+.file.doc {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  text-decoration: none;
+  padding: 0.25rem 0;
+}
+
+.doc-icon {
+  flex: none;
+  width: 2.1rem;
+  height: 2.1rem;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  border: 1px solid var(--edge);
+  font-size: 1rem;
+}
+
+.doc-meta {
+  display: grid;
+  min-width: 0;
+}
+
+.doc-name {
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+}
+
+.size {
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+/* --- typing ---------------------------------------------------------------- */
+
+.typing {
+  margin: 0.5rem 0 0;
+  min-height: 1.3em;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.typing .dots {
+  display: inline-flex;
+  gap: 0.18rem;
+  vertical-align: middle;
+  margin-right: 0.15rem;
+}
+
+.typing .dots i {
+  width: 0.3rem;
+  height: 0.3rem;
+  border-radius: 50%;
+  background: var(--heat);
+  animation: blink 1.2s infinite;
+}
+
+.typing .dots i:nth-child(2) {
+  animation-delay: 0.18s;
+}
+
+.typing .dots i:nth-child(3) {
+  animation-delay: 0.36s;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* --- polls ----------------------------------------------------------------- */
+
+.poll {
+  display: block;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 0.85rem 1rem;
+}
+
+.poll .q {
+  margin: 0;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+.poll .sub {
+  margin: 0.1rem 0 0.7rem;
+  font: 600 0.62rem/1.6 var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.poll .options {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.poll .options li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.poll button {
+  margin: 0;
+  display: flex;
+  gap: 0.55rem;
+  align-items: center;
+  text-align: left;
+  padding: 0.45rem 0.65rem;
+  /* The fill is the tally. */
+  background: linear-gradient(
+      to right,
+      color-mix(in oklab, var(--heat) 26%, transparent) var(--pct, 0%),
+      transparent var(--pct, 0%)
+    )
+    var(--glass);
+}
+
+.poll .tick {
+  flex: none;
+  width: 1.05rem;
+  height: 1.05rem;
+  border: 1.5px solid var(--muted);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.65rem;
+}
+
+.poll button[aria-pressed="true"] {
+  border-color: color-mix(in oklab, var(--heat) 60%, transparent);
+}
+
+.poll button[aria-pressed="true"] .tick {
+  border-color: var(--heat);
+  background: var(--heat);
+  color: var(--ink);
+}
+
+.poll button[aria-pressed="true"] .tick::after {
+  content: "✓";
+}
+
+.poll .bar {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.poll .muted {
+  margin: 0.7rem 0 0;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+}
+
+/* --- composer -------------------------------------------------------------- */
+
+.error {
+  margin: 0.4rem 0 0;
+  color: var(--ember);
+  font-size: 0.82rem;
+}
+
+.error:empty {
+  display: none;
+}
+
+/* Stays with you as the thread scrolls; sticky keeps its space, so nothing hides
+   under it and scrollIntoView still lands where it should. */
+#composer {
+  position: sticky;
+  bottom: 0.6rem;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: auto auto 1fr auto auto;
+  gap: 0.25rem;
+  align-items: center;
+  margin-top: 0.75rem;
+  padding: 0.3rem;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--ink) 82%, transparent);
+  backdrop-filter: blur(14px);
+}
+
+#composer input {
+  border: 0;
+  background: none;
+  padding: 0.5rem 0.4rem;
+}
+
+#composer input:focus-visible {
+  outline: none;
+}
+
+#composer button {
+  margin-top: 0;
+}
+
+.send {
+  width: 2.3rem;
+  height: 2.3rem;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+#voice[aria-pressed="true"] {
+  background: color-mix(in oklab, var(--ember) 18%, transparent);
+  border-color: color-mix(in oklab, var(--ember) 60%, transparent);
+}
+
+.emoji {
+  position: relative;
+}
+
+.emoji summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 0.4rem 0.5rem;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.emoji summary::-webkit-details-marker {
+  display: none;
+}
+
+.emoji-grid {
+  position: absolute;
+  bottom: 2.7rem;
+  left: 0;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: repeat(7, 2.1rem);
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  padding: 0.4rem;
+  box-shadow: 0 12px 30px rgb(0 0 0 / 0.35);
+}
+
+.emoji-key {
+  margin: 0;
+  padding: 0.2rem;
+  background: none;
+  border: 0;
+  font-size: 1.2rem;
+}
+
+.hint {
+  margin: 0.5rem 0 0;
+  text-align: center;
+}
+
+.hint code {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+/* --- admin ----------------------------------------------------------------- */
 
 .admin {
-  max-width: 52rem;
+  max-width: 54rem;
 }
 
 .admin nav {
   display: flex;
-  gap: 0.4rem;
+  gap: 0.5rem;
   align-items: baseline;
   margin-top: 0.5rem;
 }
@@ -111,10 +854,14 @@ button.link {
   font-size: inherit;
 }
 
+button.link:hover {
+  color: var(--heat);
+}
+
 .search {
   display: flex;
   gap: 0.5rem;
-  margin: 1rem 0;
+  margin: 1.25rem 0;
 }
 
 .search input {
@@ -134,209 +881,20 @@ table {
 th,
 td {
   text-align: left;
-  padding: 0.45rem 0.5rem;
-  border-bottom: 1px solid var(--line);
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--edge);
   vertical-align: top;
 }
 
 th {
-  font-size: 0.75rem;
+  font: 600 0.65rem/1.6 var(--mono);
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
   color: var(--muted);
 }
 
 .admin-polls {
   padding-left: 1.1rem;
-}
-
-.danger {
-  display: flex;
-  gap: 1rem;
-  align-items: center;
-  margin-top: 2rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--line);
-}
-
-.danger-link,
-.danger-button {
-  color: light-dark(#a2231d, #f08a80);
-}
-
-.danger-button {
-  border-color: light-dark(#a2231d, #f08a80);
-  background: transparent;
-}
-
-/* --- the pod header ------------------------------------------------------- */
-
-.topbar {
-  display: flex;
-  gap: 0.65rem;
-  align-items: center;
-}
-
-.topbar-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.topbar h1 {
-  font-size: 1.25rem;
-}
-
-.topbar .muted {
-  margin: 0;
-  font-size: 0.8rem;
-}
-
-button.icon {
-  margin: 0;
-  padding: 0.35rem 0.5rem;
-  background: transparent;
-  border-color: transparent;
-  color: inherit;
-  font-size: 1.1rem;
-  line-height: 1;
-}
-
-button.icon:hover {
-  border-color: var(--line);
-}
-
-.note {
-  margin: 0.4rem 0 0;
-  min-height: 1.2em;
-}
-
-/* An initialled circle stands in for the photo a private pod will never have. */
-.avatar {
-  flex: none;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: hsl(var(--hue) 45% 45%);
-  color: #fff;
-  font-size: 0.72rem;
-  font-weight: 700;
-}
-
-.avatar.off {
-  opacity: 0.45;
-}
-
-/* --- group info ----------------------------------------------------------- */
-
-.panel {
-  margin-top: 1rem;
-  font-size: 0.9rem;
-}
-
-.panel summary {
-  cursor: pointer;
-}
-
-.members ul {
-  list-style: none;
-  margin: 0.6rem 0;
-  padding: 0;
-  display: grid;
-  gap: 0.5rem;
-}
-
-.members li {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-}
-
-.members .name {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.members .tag {
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--accent);
-  border: 1px solid var(--accent);
-  border-radius: 999px;
-  padding: 0 0.4rem;
-}
-
-.members .row-actions {
-  display: flex;
-  gap: 0.6rem;
-}
-
-.members .lock,
-.members button.lock {
-  margin-top: 0.4rem;
-  padding: 0.35rem 0.6rem;
-  font-size: 0.85rem;
-}
-
-/* --- video ---------------------------------------------------------------- */
-
-.video-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
-  padding-top: 1rem;
-}
-
-.video-bar button {
-  margin: 0;
-  padding: 0.4rem 0.7rem;
-  font-size: 0.9rem;
-  background: transparent;
-  color: inherit;
-}
-
-#video-join {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-#video-mic,
-#video-cam {
-  font-size: 1.05rem;
-  line-height: 1;
-}
-
-.video-bar button[aria-pressed="true"] {
-  border-color: light-dark(#a2231d, #f08a80);
-  background: light-dark(#fdeceb, #33211f);
-}
-
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-  gap: 0.5rem;
-  margin-top: 0.75rem;
-}
-
-.tiles:empty {
-  display: none;
-}
-
-.tiles video {
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
-  background: var(--line);
-  border-radius: 8px;
-}
-
-.who-list {
-  margin-top: 1rem;
-  font-size: 0.85rem;
 }
 
 .peers {
@@ -357,354 +915,47 @@ button.icon:hover {
   content: "";
 }
 
-.peers:empty::before {
-  content: "Nobody else is here.";
-  color: var(--muted);
-}
-
-/* --- the thread ----------------------------------------------------------- */
-
-.messages {
-  list-style: none;
-  margin: 1rem 0 0;
-  padding: 0.75rem;
-  display: grid;
-  gap: 0.4rem;
-  background: var(--chat);
-  border-radius: 10px;
-}
-
-.msg {
+.danger {
   display: flex;
-  gap: 0.45rem;
-  align-items: flex-end;
-  animation: rise 150ms ease-out;
+  gap: 1rem;
+  align-items: center;
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--edge);
 }
 
-.msg.mine {
-  flex-direction: row-reverse;
+.danger-link,
+.danger-button {
+  color: var(--ember);
 }
 
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(0.25rem);
-  }
+.danger-button {
+  border-color: color-mix(in oklab, var(--ember) 50%, transparent);
+  background: transparent;
 }
+
+/* --- motion ---------------------------------------------------------------- */
 
 @media (prefers-reduced-motion: reduce) {
+  /* The pod's own drain stays: it is the clock, not decoration. The looping demo of
+     it on the front door is decoration, so that one stops. */
   .msg,
+  .fuse,
   .typing .dots i {
     animation: none;
   }
-}
 
-/* Square off the corner nearest the speaker: the tail, without a tail. */
-.bubble {
-  max-width: 78%;
-  padding: 0.4rem 0.6rem;
-  border-radius: 10px;
-  background: var(--theirs);
-  box-shadow: 0 1px 1px rgb(0 0 0 / 0.12);
-  display: grid;
-  gap: 0.1rem;
-}
-
-.msg.theirs .bubble {
-  border-bottom-left-radius: 2px;
-}
-
-.msg.mine .bubble {
-  background: var(--mine);
-  border-bottom-right-radius: 2px;
-}
-
-.who {
-  color: var(--accent);
-  font-weight: 600;
-  font-size: 0.8rem;
-}
-
-.msg.system {
-  justify-content: center;
-}
-
-.msg.system span {
-  background: light-dark(#ffffff, #182229);
-  color: var(--muted);
-  font-size: 0.78rem;
-  padding: 0.15rem 0.6rem;
-  border-radius: 999px;
-}
-
-.what {
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
-/* Emoji on their own get to be seen. */
-.bubble.jumbo {
-  background: none;
-  box-shadow: none;
-  padding: 0;
-}
-
-.bubble.jumbo .what {
-  font-size: 2.4rem;
-  line-height: 1.15;
-}
-
-.msg time {
-  color: var(--muted);
-  font-size: 0.65rem;
-  font-variant-numeric: tabular-nums;
-  justify-self: end;
-  line-height: 1;
-}
-
-/* --- attachments ---------------------------------------------------------- */
-
-.file {
-  display: block;
-  color: inherit;
-}
-
-.file img,
-.file video {
-  display: block;
-  max-width: 100%;
-  max-height: 16rem;
-  border-radius: 6px;
-}
-
-.file.voice {
-  display: grid;
-  gap: 0.15rem;
-  min-width: 13rem;
-}
-
-.file audio {
-  width: 100%;
-  height: 2.2rem;
-}
-
-.file.doc {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-  text-decoration: none;
-  padding: 0.3rem 0;
-}
-
-.doc-icon {
-  font-size: 1.5rem;
-}
-
-.doc-meta {
-  display: grid;
-}
-
-.doc-name {
-  overflow-wrap: anywhere;
-  text-decoration: underline;
-}
-
-/* --- typing --------------------------------------------------------------- */
-
-.typing {
-  margin: 0.35rem 0 0;
-  min-height: 1.3em;
-  color: var(--muted);
-  font-size: 0.8rem;
-  font-style: italic;
-}
-
-.typing .dots {
-  display: inline-flex;
-  gap: 0.15rem;
-  vertical-align: middle;
-}
-
-.typing .dots i {
-  width: 0.3rem;
-  height: 0.3rem;
-  border-radius: 50%;
-  background: var(--muted);
-  animation: blink 1.2s infinite;
-}
-
-.typing .dots i:nth-child(2) {
-  animation-delay: 0.2s;
-}
-
-.typing .dots i:nth-child(3) {
-  animation-delay: 0.4s;
-}
-
-@keyframes blink {
-  50% {
-    opacity: 0.2;
+  button:active {
+    transform: none;
   }
 }
 
-/* --- polls ---------------------------------------------------------------- */
+@media (max-width: 30rem) {
+  main {
+    padding: 1.25rem 0.9rem 0.75rem;
+  }
 
-.poll {
-  display: block;
-  background: var(--theirs);
-  border-radius: 10px;
-  padding: 0.75rem 0.9rem;
-  box-shadow: 0 1px 1px rgb(0 0 0 / 0.12);
-}
-
-.poll .q {
-  margin: 0;
-  font-weight: 600;
-}
-
-.poll .sub {
-  margin: 0 0 0.6rem;
-  font-size: 0.75rem;
-}
-
-.poll .options {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 0.45rem;
-}
-
-.poll .options li {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 0.5rem;
-  align-items: center;
-}
-
-.poll button {
-  margin: 0;
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-  text-align: left;
-  padding: 0.45rem 0.6rem;
-  background: linear-gradient(
-    to right,
-    color-mix(in srgb, var(--accent) 22%, transparent) var(--pct, 0%),
-    transparent var(--pct, 0%)
-  );
-  border-color: var(--line);
-  color: inherit;
-}
-
-/* The empty circle that fills in when it is your pick. */
-.poll .tick {
-  flex: none;
-  width: 1.05rem;
-  height: 1.05rem;
-  border: 1.5px solid var(--muted);
-  border-radius: 50%;
-}
-
-.poll button[aria-pressed="true"] {
-  border-color: var(--accent);
-}
-
-.poll button[aria-pressed="true"] .tick {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: light-dark(#fff, #0b141a);
-  display: grid;
-  place-items: center;
-  font-size: 0.7rem;
-}
-
-.poll button[aria-pressed="true"] .tick::after {
-  content: "✓";
-}
-
-.poll .bar {
-  color: var(--muted);
-  font-size: 0.85rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.poll .muted {
-  margin: 0.6rem 0 0;
-}
-
-/* --- composer ------------------------------------------------------------- */
-
-.hint {
-  margin: 0.4rem 0 0;
-}
-
-.hint code {
-  font-size: 0.85em;
-}
-
-.error {
-  margin: 0;
-  color: light-dark(#a2231d, #f08a80);
-  font-size: 0.85rem;
-}
-
-.error:empty {
-  display: none;
-}
-
-#composer {
-  display: grid;
-  grid-template-columns: auto auto 1fr auto auto;
-  gap: 0.3rem;
-  align-items: center;
-  margin-top: 0.5rem;
-}
-
-#composer button {
-  margin-top: 0;
-}
-
-#voice[aria-pressed="true"] {
-  background: light-dark(#fdeceb, #33211f);
-  border-color: light-dark(#a2231d, #f08a80);
-}
-
-.emoji {
-  position: relative;
-}
-
-.emoji summary {
-  list-style: none;
-  cursor: pointer;
-  padding: 0.35rem 0.4rem;
-  font-size: 1.1rem;
-  line-height: 1;
-}
-
-.emoji summary::-webkit-details-marker {
-  display: none;
-}
-
-.emoji-grid {
-  position: absolute;
-  bottom: 2.4rem;
-  left: 0;
-  z-index: 1;
-  display: grid;
-  grid-template-columns: repeat(7, 2rem);
-  background: var(--theirs);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 0.35rem;
-}
-
-.emoji-key {
-  margin: 0;
-  padding: 0.2rem;
-  background: none;
-  border: 0;
-  font-size: 1.2rem;
-  cursor: pointer;
+  .bubble {
+    max-width: 86%;
+  }
 }

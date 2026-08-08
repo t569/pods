@@ -182,7 +182,7 @@ console.log("leave tears down both ends ok");
 
 // 7. The group panel: buttons that arrived by OOB swap still send, and only Ada —
 //    the first person in — is given any.
-for (const { page } of [ada, bob]) await page.click(".panel > summary");
+for (const { page } of [ada, bob]) await page.click("#group > summary");
 assert.equal(await bob.page.locator('#members button:has-text("Remove")').count(), 0, "not an admin");
 await ada.page.click('#members button:has-text("Remove")');
 await bob.page

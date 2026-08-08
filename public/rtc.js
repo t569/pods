@@ -39,7 +39,19 @@
   // The roster arrives as an out-of-band swap, so the element is replaced, not mutated.
   let typingTimer;
 
+  /** The pod renders UTC — it has no idea where anyone is reading from. Every `<time>`
+   *  carries its instant in `datetime`, so the reader's own clock goes on last. */
+  const localise = (root) => {
+    for (const stamp of root.querySelectorAll("time[datetime]")) {
+      const at = new Date(stamp.dateTime);
+      if (!isNaN(at)) {
+        stamp.textContent = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      }
+    }
+  };
+
   document.body.addEventListener("htmx:oobAfterSwap", (e) => {
+    localise(e.target);
     if (e.target.id === "peers") sync();
     // Follow the conversation. Lives here rather than in an hx-on:: attribute, which
     // htmx compiles with new Function and which would cost the CSP 'unsafe-eval'.
@@ -239,6 +251,7 @@
   }
 
   document.addEventListener("DOMContentLoaded", () => {
+    localise(document);
     $("video-join").addEventListener("click", () => (local ? leave() : start()));
     toggle($("video-mic"), "audio", { on: "🎤", off: "🔇", onLabel: "Mute", offLabel: "Unmute" });
     toggle($("video-cam"), "video", {

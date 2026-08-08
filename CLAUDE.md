@@ -138,6 +138,11 @@ page views suggest. Hibernation is what keeps duration (GB-s) survivable. Verify
 current limits against Cloudflare's pricing page before assuming headroom; treat
 100k req/day as the working ceiling.
 
+**One `wrangler dev` at a time.** Two share the same `.wrangler` state, deadlock on
+`SQLITE_BUSY: database is locked`, and the second quietly binds 8788 instead — so the
+browser tests hit a stale server and fail somewhere unrelated, usually in WebRTC. If a
+run fails oddly, check the port in the ready line before suspecting the diff.
+
 **Schema changes do not reach a live pod.** The constructor runs `CREATE TABLE IF NOT
 EXISTS` on every wake, so a pod created before a column existed keeps the old table and
 fails on the first query that names it. Pods are ephemeral, so the fix is to wait out the

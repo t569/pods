@@ -41,8 +41,13 @@ export const createPage = (ttlChoices: number[]) =>
   layout(
     "Ephemeral Pods",
     html`<main class="centered">
-      <h1>⏳ Ephemeral Pods</h1>
-      <p class="muted">A pod exists for as long as you give it. Then it is gone.</p>
+      <p class="eyebrow">Ephemeral pods</p>
+      <h1>A room with a fuse.</h1>
+      <p class="muted">
+        Chat, call, share files. When the time is up the pod is wiped — the messages, the
+        files, the lot.
+      </p>
+      <div class="fuse" aria-hidden="true"><i></i></div>
       <form method="post" action="/pods">
         <label for="name">Pod name</label>
         <input id="name" name="name" maxlength="64" placeholder="Untitled pod" autofocus />
@@ -50,22 +55,28 @@ export const createPage = (ttlChoices: number[]) =>
         <select id="ttl" name="ttl">
           ${ttlChoices.map((m) => html`<option value="${m}">${m} minutes</option>`)}
         </select>
-        <button type="submit">Open pod</button>
+        <button type="submit">Open the pod</button>
       </form>
     </main>`,
   );
 
-/** Initials and a colour, the way every group chat draws a person who has no photo.
- *  The hue is a hash of the name, so the same name is the same colour for everybody
- *  without a colour ever being stored. */
+/** Everyone in a pod speaks in their own colour: the disc, the name and the edge of
+ *  every bubble come off this one number, hashed from the name so the same person is
+ *  the same colour for everybody — and no colour is ever stored. */
+export const hueOf = (name: string) => {
+  let hash = 0;
+  for (const c of name) hash = (hash * 31 + c.codePointAt(0)!) >>> 0;
+  // 45°–315°, skipping the reds: this palette already speaks red, for the pod's last
+  // minutes and for anything that went wrong. Nobody's name should say that.
+  return (hash % 270) + 45;
+};
+
 export const avatar = (name: string, extra = "") => {
   const letters = [...name.trim()];
   const initials = (letters.filter((c, i) => i === 0 || letters[i - 1] === " ").join("") || "?")
     .slice(0, 2)
     .toUpperCase();
-  let hash = 0;
-  for (const c of name) hash = (hash * 31 + c.codePointAt(0)!) >>> 0;
-  return html`<span class="avatar ${extra}" style="--hue: ${hash % 360}" aria-hidden="true">${initials}</span>`;
+  return html`<span class="avatar ${extra}" style="--hue: ${hueOf(name)}" aria-hidden="true">${initials}</span>`;
 };
 
 /** A message that is nothing but emoji is drawn big and bare, no bubble. */
@@ -75,6 +86,11 @@ const isEmoji = (text: string) =>
 
 const size = (bytes: number) =>
   bytes < 1000 ? `${bytes} B` : `${Math.round(bytes / 100) / 10} KB`;
+
+/** UTC, because the server has no idea where the reader is. rtc.js rewrites every
+ *  `<time>` in the pod to the reader's own clock once it loads; this is what stands
+ *  in until then, and what a reader without scripts keeps. */
+const clock = (at: number) => `${new Date(at).toISOString().slice(11, 16)} UTC`;
 
 /** Attachments are served by the pod itself, behind the same cookie as the chat. */
 const attachment = (m: Message, podId: string) => {
@@ -87,7 +103,7 @@ const attachment = (m: Message, podId: string) => {
   if (kind === "audio")
     return html`<span class="file voice">
       <audio controls preload="metadata" src="${href}"></audio>
-      <span class="muted">${m.content} · ${size(m.size ?? 0)}</span>
+      <span class="size">${m.content} · ${size(m.size ?? 0)}</span>
     </span>`;
   if (kind === "video")
     return html`<span class="file"><video controls preload="metadata" src="${href}"></video></span>`;
@@ -95,7 +111,7 @@ const attachment = (m: Message, podId: string) => {
     <span class="doc-icon" aria-hidden="true">📄</span>
     <span class="doc-meta">
       <span class="doc-name">${m.content}</span>
-      <span class="muted">${size(m.size ?? 0)}</span>
+      <span class="size">${size(m.size ?? 0)}</span>
     </span>
   </a>`;
 };
@@ -107,7 +123,8 @@ export const bubble = (m: Message, mine: boolean, podId: string) => {
   if (m.type === "system")
     return html`<li class="msg system"><span>${m.alias} ${m.content}</span></li>`;
   const stamp = new Date(m.created_at);
-  return html`<li class="msg ${mine ? "mine" : "theirs"}">
+  // The hue rides on the whole line, so the disc, the name and the bubble edge agree.
+  return html`<li class="msg ${mine ? "mine" : "theirs"}" style="--hue: ${hueOf(m.alias)}">
     ${!mine && avatar(m.alias)}
     <div class="bubble ${m.type === "chat" && isEmoji(m.content) ? "jumbo" : ""}">
       ${!mine && html`<span class="who">${m.alias}</span>`}
@@ -183,8 +200,8 @@ export const memberList = (members: Member[], viewer: Member | undefined, locked
         (m) => html`<li>
           ${avatar(m.alias, m.online ? "on" : "off")}
           <span class="name">${m.alias}${m.id === viewer?.id && html` <span class="muted">(you)</span>`}</span>
-          ${m.is_admin ? html`<span class="tag">admin</span>` : html`<span class="muted">${m.online ? "online" : "away"}</span>`}
-          ${viewer?.is_admin &&
+          ${m.is_admin ? html`<span class="tag">admin</span>` : html`<span class="fine">${m.online ? "here" : "away"}</span>`}
+          ${!!viewer?.is_admin &&
           m.id !== viewer.id &&
           html`<span class="row-actions">
             ${!m.is_admin &&
@@ -194,10 +211,10 @@ export const memberList = (members: Member[], viewer: Member | undefined, locked
         </li>`,
       )}
     </ul>
-    <p class="muted">${locked ? "Locked — only admins can send." : "Everyone can send."}</p>
-    ${viewer?.is_admin &&
+    <p class="fine">${locked ? "Locked — only admins can send." : "Everyone can send."}</p>
+    ${!!viewer?.is_admin &&
     html`<button class="lock" ws-send hx-vals='{"lock": ${locked ? 0 : 1}}'>
-      ${locked ? "Let everyone send" : "Only admins can send"}
+      ${locked ? "Unlock for everyone" : "Lock to admins"}
     </button>`}
   </div>`;
 
@@ -206,10 +223,11 @@ export const memberList = (members: Member[], viewer: Member | undefined, locked
 export const meFragment = (peer: string) =>
   html`<span id="me" hx-swap-oob="true" data-peer="${peer}" hidden></span>`;
 
-/** Everyone else on this pod's socket list. `data-full` means the mesh is at its
- *  ceiling — say so rather than letting six laptops try to encode for each other. */
+/** Everyone else on this pod's socket list — endpoints, not people, so rtc.js reads it
+ *  and nobody else does. `data-full` means the mesh is at its ceiling; the video bar
+ *  says so when someone tries. Who is *here* is the group panel's job. */
 export const peerList = (peers: { peer: string; alias: string }[], full: boolean) =>
-  html`<ul id="peers" hx-swap-oob="true" class="peers" data-full="${full ? "true" : "false"}">
+  html`<ul id="peers" hx-swap-oob="true" class="peers" data-full="${full ? "true" : "false"}" hidden>
     ${peers.map((p) => html`<li data-peer="${p.peer}">${p.alias}</li>`)}
   </ul>`;
 
@@ -238,13 +256,9 @@ export const joinPage = (pod: Pod, error?: string) =>
   layout(
     pod.name,
     html`<main class="centered">
+      <p class="eyebrow">Ends <time datetime="${new Date(pod.expires_at).toISOString()}">${clock(pod.expires_at)}</time></p>
       <h1>${pod.name}</h1>
-      <p class="muted">
-        Ends
-        <time datetime="${new Date(pod.expires_at).toISOString()}">
-          ${new Date(pod.expires_at).toUTCString()}
-        </time>
-      </p>
+      <p class="muted">Pick a name for this pod. It is used here and nowhere else.</p>
       <form method="post" action="/p/${pod.id}/join">
         <label for="alias">Your name in this pod</label>
         <input
@@ -266,29 +280,42 @@ export const joinPage = (pod: Pod, error?: string) =>
 // away and ships every emoji; this is the dozen people actually reach for.
 const EMOJI = ["👍", "❤️", "😂", "🎉", "🙏", "😅", "🔥", "👀", "😍", "😭", "🤔", "✅", "🙌", "💯"];
 
-/** History arrives pre-rendered because a slot can be a bubble, a poll or a file. */
-export const lobby = (pod: Pod, you: string, history: Html[]) =>
-  layout(
+/** History arrives pre-rendered because a slot can be a bubble, a poll or a file.
+ *
+ *  `--span` and `--burn` are the whole clock: the pod's full lifetime, and how much of
+ *  it has already gone as a negative delay. CSS resumes the drain from there — no
+ *  ticking script, and a reload lands back at the right place. */
+export const lobby = (pod: Pod, you: string, history: Html[]) => {
+  const span = Math.max(1, Math.round((pod.expires_at - pod.created_at) / 1000));
+  const burn = Math.max(0, Math.round((Date.now() - pod.created_at) / 1000));
+  return layout(
     pod.name,
-    html`<main id="pod" class="pod" hx-ext="ws" ws-connect="/p/${pod.id}">
+    html`<main
+      id="pod"
+      class="pod"
+      style="--span: ${span}s; --burn: -${burn}s"
+      hx-ext="ws"
+      ws-connect="/p/${pod.id}"
+    >
       <header class="topbar">
         ${avatar(pod.name)}
         <div class="topbar-text">
           <h1>${pod.name}</h1>
-          <p class="muted">
-            You are <strong>${you}</strong> · Expires
-            <time datetime="${new Date(pod.expires_at).toISOString()}">
-              ${new Date(pod.expires_at).toUTCString()}
-            </time>
+          <p class="line">
+            <strong>${you}</strong><span class="sep">·</span>ends
+            <time datetime="${new Date(pod.expires_at).toISOString()}">${clock(pod.expires_at)}</time>
           </p>
         </div>
-        <button id="invite" type="button" class="icon" title="Copy the invite link">🔗</button>
+        <button id="invite" type="button" class="pill" title="Copy the link to this pod">
+          Invite
+        </button>
       </header>
-      <p id="invite-note" class="muted note" role="status"></p>
-      <details class="panel">
-        <summary class="muted">Group info</summary>
+      <div class="lifeline" aria-hidden="true"><i></i></div>
+      <p id="invite-note" class="note" role="status"></p>
+      <details id="group" class="panel">
+        <summary>Who's here</summary>
         <div id="members" class="members"></div>
-        <p class="muted">Anyone with the link can join this pod until it expires.</p>
+        <p class="fine">Anyone with the link can join until this pod ends.</p>
       </details>
       <section class="video" aria-label="Video">
         <div class="video-bar">
@@ -304,10 +331,8 @@ export const lobby = (pod: Pod, you: string, history: Html[]) =>
         <div id="tiles" class="tiles"></div>
       </section>
       <span id="me" hidden></span>
-      <details class="who-list">
-        <summary class="muted">Connected</summary>
-        <ul id="peers" class="peers" data-full="false"></ul>
-      </details>
+      <!-- Endpoints for the mesh, read by rtc.js. Who is here is the panel above. -->
+      <ul id="peers" class="peers" data-full="false" hidden></ul>
       <ul id="messages" class="messages">
         ${history}
       </ul>
@@ -337,14 +362,15 @@ export const lobby = (pod: Pod, you: string, history: Html[]) =>
         <button id="voice" type="button" class="icon" title="Record a voice note" aria-pressed="false">
           🎙️
         </button>
-        <button type="submit">Send</button>
+        <button type="submit" class="send" aria-label="Send" title="Send">↑</button>
       </form>
       <!-- Outside the form on purpose: it is opened by #attach, and a second input
            inside #composer would ride along with every ws-send. -->
       <input type="file" id="file" hidden />
-      <p class="muted hint">Try <code>/poll "Lunch?" "Ramen" "Tacos"</code></p>
+      <p class="fine hint">Start a poll with <code>/poll "Lunch?" "Ramen" "Tacos"</code></p>
       <script src="/htmx.min.js"></script>
       <script src="/ws.min.js"></script>
       <script src="/rtc.js" defer></script>
     </main>`,
   );
+};
